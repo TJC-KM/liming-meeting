@@ -50,41 +50,42 @@
 <rect x="345" y="154" width="375" height="688" fill="#f1f3f7" stroke="#b9c2d4" rx="8"/>
 <text x="359" y="176" font-size="14.5" font-weight="700" fill="#1a1d24">Cloudflare Worker：church-meeting-api</text>
 <text x="359" y="196" font-size="12" fill="#5c6270">排程每天 06:30 · 12:30 · 16:00 · 21:30，每次處理一份</text>
-<rect x="360" y="212" width="345" height="149" fill="#ffffff" stroke="#7c9cc4" stroke-width="1.6" rx="7"/>
+<rect x="360" y="212" width="345" height="168" fill="#ffffff" stroke="#7c9cc4" stroke-width="1.6" rx="7"/>
 <rect x="360" y="212" width="345" height="30" fill="#7c9cc4" rx="7"/>
 <rect x="360" y="234" width="345" height="8" fill="#7c9cc4"/>
 <text x="374" y="232" font-size="14.5" font-weight="700" fill="#ffffff">錄音轉檔</text>
 <text x="374" y="260" font-size="12.5" fill="#4a5164">順序：手動排隊 → 重試（06:30、16:00）→ 新檔</text>
-<text x="374" y="279" font-size="12.5" fill="#4a5164">略過：婚禮、喪禮、詩班；&gt;150MB 或 &lt;1MB</text>
-<text x="374" y="298" font-size="12.5" fill="#4a5164">下載錄音 → Gemini 整理成</text>
-<text x="374" y="317" font-size="12.5" fill="#4a5164">　簡易重點／完整重點／參考經文</text>
-<text x="374" y="336" font-size="12.5" fill="#4a5164">寫進 Notion（草稿），失敗自動重試 3 次</text>
-<rect x="360" y="373" width="345" height="130" fill="#ffffff" stroke="#7fa87f" stroke-width="1.6" rx="7"/>
-<rect x="360" y="373" width="345" height="30" fill="#7fa87f" rx="7"/>
-<rect x="360" y="395" width="345" height="8" fill="#7fa87f"/>
-<text x="374" y="393" font-size="14.5" font-weight="700" fill="#ffffff">預查轉檔</text>
-<text x="374" y="421" font-size="12.5" fill="#4a5164">21:30 處理 14 天內上傳的；06:30 補轉 36 小時內的</text>
-<text x="374" y="440" font-size="12.5" fill="#4a5164">抽出純文字＋產生「完整文件」PDF</text>
-<text x="374" y="459" font-size="12.5" fill="#4a5164">日期：文件前 12 行 → 沒有就用上傳時間推算週三</text>
-<text x="374" y="478" font-size="12.5" fill="#4a5164">寫進 Notion（主題、講員從檔名解析）</text>
-<rect x="360" y="515" width="345" height="111" fill="#ffffff" stroke="#7fa87f" stroke-width="1.6" rx="7"/>
-<rect x="360" y="515" width="345" height="30" fill="#7fa87f" rx="7"/>
-<rect x="360" y="537" width="345" height="8" fill="#7fa87f"/>
-<text x="374" y="535" font-size="14.5" font-weight="700" fill="#ffffff">抽問題討論（預查轉完接著做）</text>
-<text x="374" y="563" font-size="12.5" fill="#4a5164">① 規則：取最後一段「問題討論／Q&amp;A／心得分享…」</text>
-<text x="374" y="582" font-size="12.5" fill="#4a5164">② 規則抓不到才請 Gemini，只收原文找得到的題目</text>
-<text x="374" y="601" font-size="12.5" fill="#4a5164">討論日期 ＝ 文件日期 ＋ 7 天</text>
-<rect x="360" y="638" width="345" height="92" fill="#ffffff" stroke="#7fa87f" stroke-width="1.6" rx="7"/>
-<rect x="360" y="638" width="345" height="30" fill="#7fa87f" rx="7"/>
-<rect x="360" y="660" width="345" height="8" fill="#7fa87f"/>
-<text x="374" y="658" font-size="14.5" font-weight="700" fill="#ffffff">安排表匯入</text>
-<text x="374" y="686" font-size="12.5" fill="#4a5164">每週一重匯本月與下個週三的月份；缺月份隨時補</text>
-<text x="374" y="705" font-size="12.5" fill="#4a5164">只取週三那列原文，人工修正欄不覆蓋</text>
-<rect x="360" y="742" width="345" height="73" fill="#ffffff" stroke="#8b93a6" stroke-width="1.6" rx="7"/>
-<rect x="360" y="742" width="345" height="30" fill="#8b93a6" rx="7"/>
-<rect x="360" y="764" width="345" height="8" fill="#8b93a6"/>
-<text x="374" y="762" font-size="14.5" font-weight="700" fill="#ffffff">網頁服務</text>
-<text x="374" y="790" font-size="12.5" fill="#4a5164">提供兩個畫面的資料；邀請頁整頁在這裡產生</text>
+<text x="374" y="279" font-size="12.5" fill="#4a5164">　三種都是聚會日期新的先</text>
+<text x="374" y="298" font-size="12.5" fill="#4a5164">略過：婚禮、喪禮、詩班；&gt;150MB 或 &lt;1MB</text>
+<text x="374" y="317" font-size="12.5" fill="#4a5164">下載錄音 → Gemini 整理成</text>
+<text x="374" y="336" font-size="12.5" fill="#4a5164">　簡易重點／完整重點／參考經文</text>
+<text x="374" y="355" font-size="12.5" fill="#4a5164">寫進 Notion（草稿），失敗自動重試 3 次</text>
+<rect x="360" y="392" width="345" height="130" fill="#ffffff" stroke="#7fa87f" stroke-width="1.6" rx="7"/>
+<rect x="360" y="392" width="345" height="30" fill="#7fa87f" rx="7"/>
+<rect x="360" y="414" width="345" height="8" fill="#7fa87f"/>
+<text x="374" y="412" font-size="14.5" font-weight="700" fill="#ffffff">預查轉檔</text>
+<text x="374" y="440" font-size="12.5" fill="#4a5164">21:30 處理 14 天內上傳的；06:30 補轉 36 小時內的</text>
+<text x="374" y="459" font-size="12.5" fill="#4a5164">抽出純文字＋產生「完整文件」PDF</text>
+<text x="374" y="478" font-size="12.5" fill="#4a5164">日期：文件前 12 行 → 沒有就用上傳時間推算週三</text>
+<text x="374" y="497" font-size="12.5" fill="#4a5164">寫進 Notion（主題、講員從檔名解析）</text>
+<rect x="360" y="534" width="345" height="111" fill="#ffffff" stroke="#7fa87f" stroke-width="1.6" rx="7"/>
+<rect x="360" y="534" width="345" height="30" fill="#7fa87f" rx="7"/>
+<rect x="360" y="556" width="345" height="8" fill="#7fa87f"/>
+<text x="374" y="554" font-size="14.5" font-weight="700" fill="#ffffff">抽問題討論（預查轉完接著做）</text>
+<text x="374" y="582" font-size="12.5" fill="#4a5164">① 規則：取最後一段「問題討論／Q&amp;A／心得分享…」</text>
+<text x="374" y="601" font-size="12.5" fill="#4a5164">② 規則抓不到才請 Gemini，只收原文找得到的題目</text>
+<text x="374" y="620" font-size="12.5" fill="#4a5164">討論日期 ＝ 文件日期 ＋ 7 天</text>
+<rect x="360" y="657" width="345" height="92" fill="#ffffff" stroke="#7fa87f" stroke-width="1.6" rx="7"/>
+<rect x="360" y="657" width="345" height="30" fill="#7fa87f" rx="7"/>
+<rect x="360" y="679" width="345" height="8" fill="#7fa87f"/>
+<text x="374" y="677" font-size="14.5" font-weight="700" fill="#ffffff">安排表匯入</text>
+<text x="374" y="705" font-size="12.5" fill="#4a5164">每週一重匯本月與下個週三的月份；缺月份隨時補</text>
+<text x="374" y="724" font-size="12.5" fill="#4a5164">只取週三那列原文，人工修正欄不覆蓋</text>
+<rect x="360" y="761" width="345" height="73" fill="#ffffff" stroke="#8b93a6" stroke-width="1.6" rx="7"/>
+<rect x="360" y="761" width="345" height="30" fill="#8b93a6" rx="7"/>
+<rect x="360" y="783" width="345" height="8" fill="#8b93a6"/>
+<text x="374" y="781" font-size="14.5" font-weight="700" fill="#ffffff">網頁服務</text>
+<text x="374" y="809" font-size="12.5" fill="#4a5164">提供兩個畫面的資料；邀請頁整頁在這裡產生</text>
 <rect x="800" y="162" width="270" height="130" fill="#ffffff" stroke="#c9a15c" stroke-width="1.6" rx="7"/>
 <rect x="800" y="162" width="270" height="30" fill="#c9a15c" rx="7"/>
 <rect x="800" y="184" width="270" height="8" fill="#c9a15c"/>
@@ -152,21 +153,21 @@
 <text x="1184" y="650" font-size="12.5" fill="#4a5164">讀者：LINE 群組裡點連結的人</text>
 <path d="M290 237 L360 237" fill="none" stroke="#7c9cc4" stroke-width="1.8" marker-end="url(#ab)"/>
 <path d="M290 366 L360 366" fill="none" stroke="#7fa87f" stroke-width="1.8" marker-end="url(#ag)"/>
-<path d="M290 494 L318 494 L318 684 L360 684" fill="none" stroke="#7fa87f" stroke-width="1.8" marker-end="url(#ag)"/>
+<path d="M290 494 L318 494 L318 703 L360 703" fill="none" stroke="#7fa87f" stroke-width="1.8" marker-end="url(#ag)"/>
 <path d="M290 699 L345 699" fill="none" stroke="#8b93a6" stroke-width="1.8" marker-end="url(#ay)"/>
 <text x="314" y="715" font-size="11.5" fill="#8b93a6" font-weight="700" text-anchor="middle">設定</text>
 <path d="M705 264 L800 264" fill="none" stroke="#c9a15c" stroke-width="1.8" marker-end="url(#ao)"/>
 <text x="752" y="258" font-size="11.5" fill="#c9a15c" font-weight="700" text-anchor="middle">整理錄音</text>
 <path d="M705 354 L800 354" fill="none" stroke="#7c9cc4" stroke-width="1.8" marker-end="url(#ab)"/>
 <text x="752" y="348" font-size="11.5" fill="#7c9cc4" font-weight="700" text-anchor="middle">寫紀錄</text>
-<path d="M705 443 L800 443" fill="none" stroke="#7fa87f" stroke-width="1.8" marker-end="url(#ag)"/>
-<text x="752" y="437" font-size="11.5" fill="#7fa87f" font-weight="700" text-anchor="middle">寫紀錄</text>
-<path d="M705 570 L800 570" fill="none" stroke="#7fa87f" stroke-width="1.8" marker-end="url(#ag)"/>
-<text x="752" y="564" font-size="11.5" fill="#7fa87f" font-weight="700" text-anchor="middle">題目</text>
-<path d="M705 660 L800 608" fill="none" stroke="#7fa87f" stroke-width="1.8" marker-end="url(#ag)"/>
-<text x="758" y="644" font-size="11.5" fill="#7fa87f" font-weight="700" text-anchor="middle">進度</text>
-<path d="M705 712 L800 688" fill="none" stroke="#8b93a6" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ay)"/>
-<text x="752" y="726" font-size="11.5" fill="#8b93a6" font-weight="700" text-anchor="middle">備份</text>
+<path d="M705 462 L800 462" fill="none" stroke="#7fa87f" stroke-width="1.8" marker-end="url(#ag)"/>
+<text x="752" y="456" font-size="11.5" fill="#7fa87f" font-weight="700" text-anchor="middle">寫紀錄</text>
+<path d="M705 589 L800 589" fill="none" stroke="#7fa87f" stroke-width="1.8" marker-end="url(#ag)"/>
+<text x="752" y="583" font-size="11.5" fill="#7fa87f" font-weight="700" text-anchor="middle">題目</text>
+<path d="M705 679 L800 608" fill="none" stroke="#7fa87f" stroke-width="1.8" marker-end="url(#ag)"/>
+<text x="758" y="663" font-size="11.5" fill="#7fa87f" font-weight="700" text-anchor="middle">進度</text>
+<path d="M705 731 L800 688" fill="none" stroke="#8b93a6" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ay)"/>
+<text x="752" y="745" font-size="11.5" fill="#8b93a6" font-weight="700" text-anchor="middle">備份</text>
 <path d="M1070 344 L1170 344" fill="none" stroke="#7c9cc4" stroke-width="1.8" marker-end="url(#ab)"/>
 <text x="1120" y="338" font-size="11.5" fill="#7c9cc4" font-weight="700" text-anchor="middle">紀錄、內文</text>
 <path d="M1070 460 L1170 460" fill="none" stroke="#7fa87f" stroke-width="1.8" marker-end="url(#ag)"/>

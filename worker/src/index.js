@@ -264,18 +264,30 @@ export default {
       }
 
       // -- Drive queue (把 fileId 寫入 KV，等排程處理) --
+      // 聚會日期記在 KV metadata：排程照它新到舊處理（queueOrder），list 就拿得到，不用逐筆 get
       if (path === '/drive/queue' && (request.method === 'POST' || request.method === 'GET')) {
         const fileId = params.get('fileId');
         if (!fileId) return cors(json({ error: 'fileId required' }, 400), origin);
         if (!env.PROCESS_QUEUE) return cors(json({ error: 'KV PROCESS_QUEUE 未設定' }, 500), origin);
+        let date = '';
+        try {
+          const meta = await getDriveFileMeta(env, fileId);
+          const parsed = parseFilename(meta.name, meta.createdTime);
+          if (parsed) date = parsed.dateStr;
+        } catch (e) {
+          console.warn(`[queue] 讀不到 ${fileId} 的檔名，排在最後: ${e.message}`);
+        }
+        const key = `audio:${fileId}`;
         const kvList = await env.PROCESS_QUEUE.list({ prefix: 'audio:' });
-        const position = kvList.keys.length;
-        await env.PROCESS_QUEUE.put(`audio:${fileId}`, JSON.stringify({
+        const me = { name: key, metadata: { date } };
+        const position = kvList.keys.filter(k => k.name !== key && queueOrder(k, me) < 0).length;
+        await env.PROCESS_QUEUE.put(key, JSON.stringify({
           fileId,
+          date,
           queuedAt: new Date().toISOString(),
-        }), { expirationTtl: 7 * 24 * 60 * 60 });
-        console.log(`[queue] fileId=${fileId} 已加入 KV 排隊，position=${position}`);
-        return cors(json({ success: true, queued: true, fileId, position }), origin);
+        }), { expirationTtl: 7 * 24 * 60 * 60, metadata: { date } });
+        console.log(`[queue] fileId=${fileId}（${date || '日期不明'}）已加入 KV 排隊，前面 ${position} 份`);
+        return cors(json({ success: true, queued: true, fileId, date, position }), origin);
       }
 
       // -- Drive process (Gemini + Notion) --
@@ -2886,6 +2898,20 @@ async function rerunPage(env, page, attemptsSoFar, label) {
   }
 }
 
+// 手動佇列的處理順序（KV list 的 key 物件，metadata.date = 聚會日期）：
+// 聚會日期新的先；日期不明的（2026-11-26 以前排的、檔名讀不到日期）排最後；同一天照 key 名稱。
+// 舊錄音補轉排一長串時，近期聚會才不會被擠到後面（KV 原本照 fileId 字母排）。
+function queueOrder(a, b) {
+  const da = (a.metadata && a.metadata.date) || '';
+  const db = (b.metadata && b.metadata.date) || '';
+  if (da !== db) {
+    if (!da) return 1;
+    if (!db) return -1;
+    return db.localeCompare(da);
+  }
+  return a.name.localeCompare(b.name);
+}
+
 // KV 排隊的檔案（人按了「加入排隊」或會議頁的「重試」）：
 //   沒有紀錄            → 新建 placeholder 轉檔
 //   只有待重試／失敗紀錄 → 就地重跑那一筆，重試次數歸零（人明確要求重來）
@@ -3001,12 +3027,14 @@ async function runDailyProcess(env, opts) {
   }
 
   // ⭐ 優先處理手動排隊的 KV 項目（人明確按了「加入排隊」，排在自動重試前面）
+  //    佇列內照聚會日期新到舊（queueOrder）；KV list 本身是照 key 字母排，跟日期無關
   let processed = 0;
   const results = [];
   if (env.PROCESS_QUEUE) {
     try {
       const kvList = await env.PROCESS_QUEUE.list({ prefix: 'audio:' });
-      for (const key of kvList.keys) {
+      const queued = [...kvList.keys].sort(queueOrder);
+      for (const key of queued) {
         if (processed >= QUOTA) break;
         const raw = await env.PROCESS_QUEUE.get(key.name);
         if (!raw) continue;
