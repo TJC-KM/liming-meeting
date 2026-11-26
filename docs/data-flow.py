@@ -81,7 +81,7 @@ B5y = y; B5h = box(IX, y, IW, '網頁服務', ['提供兩個畫面的資料；�
 
 # C 欄：資料
 y = TOP
-C0y = y; C0h = box(CX, y, CW, 'Gemini（Google AI）', ['整理錄音：設定檔的 GEMINI_MODEL', '　目前 gemini-flash-latest，每天次數有限', '抽問題討論（規則抓不到時）：', '　gemini-3.5-flash-lite，額度另計'], GOLD); y += C0h + 22
+C0y = y; C0h = box(CX, y, CW, 'Gemini（Google AI）', ['整理錄音：設定檔的 GEMINI_MODEL', '　目前 gemini-2.5-flash，每天次數有限', '抽問題討論（規則抓不到時）：', '　gemini-3.5-flash-lite，額度另計'], GOLD); y += C0h + 22
 C1y = y; C1h = box(CX, y, CW, 'Notion「聚會紀錄」資料庫', ['唯一正本，也是後台', '聚會日期、類型、主題、講員', '內文：AI 整理或預查文字', '錄音、預查、完整文件連結', '✎ 人工校對、改日期、改講員', '✎ 狀態：草稿→已發布；傳錯→不採用'], DARK, bold_first=True); y += C1h + 18
 C2y = y; C2h = box(CX, y, CW, '試算表「查經聚會轉檔紀錄」', ['安排表分頁：系統匯入', '　✎ 人工修正欄有填就用它', '問題討論分頁：討論日期、題目', '　✎ 可直接改題目、刪列、加列'], DARK); y += C2h + 18
 C3y = y; C3h = box(CX, y, CW, 'KV（暫存）', ['轉錄排隊：聚會頁按「加入轉錄排隊」', '　寫入，下一輪排程處理', '行事曆快取、安排表備份'], GRAY); y += C3h + 18
