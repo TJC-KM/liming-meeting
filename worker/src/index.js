@@ -1400,6 +1400,7 @@ async function createPlaceholderNotionPage(env, parsed, audioUrl) {
     }),
   });
   console.log(`[placeholder] 建立 ${data.id.substring(0,8)} (${parsed.topic})`);
+  await addAudioDoneId(env, fileIdFromUrl(audioUrl));
   return data.id;
 }
 
@@ -1616,6 +1617,47 @@ async function invalidateMeetingsIndex(env) {
   if (!env.PROCESS_QUEUE) return;
   try { await env.PROCESS_QUEUE.delete(MEETINGS_INDEX_KEY); }
   catch (e) { console.warn('[index] KV 清除失敗:', e.message); }
+}
+
+// === 排程用的「已經轉過的錄音」清單 ===
+//
+// 排程每輪要知道 Drive 上哪些錄音轉過。以前每輪讀出全部 Notion 紀錄（每 100 筆 1 個請求，
+// 2026-11 已 804 筆＝9 個），筆數越多越吃免費方案每次 50 個請求的額度，約 1,400 筆時大檔會轉到一半失敗。
+// 改成 KV 存一份錄音 fileId 清單（一個 key、讀 1 次）：建錄音紀錄時加進去（addAudioDoneId）。
+// 清單只增不減：Notion 上刪掉的紀錄，排程不會再自動轉；要重轉到聚會頁按「加入排隊」。
+// 清單不見時（第一次上線、KV 被清）從 Notion 重建一次；要強制重建就刪掉這個 key。
+const AUDIO_DONE_KEY = 'index:audio-done';
+
+async function getAudioDoneIds(env) {
+  try {
+    const ids = await env.PROCESS_QUEUE.get(AUDIO_DONE_KEY, 'json');
+    if (ids) return new Set(ids);
+  } catch (e) {
+    console.warn('[done] KV 讀取失敗，改從 Notion 重建:', e.message);
+  }
+  const { meetings } = await listMeetings(env);
+  const ids = [...new Set(meetings.map(m => fileIdFromUrl(m.audioUrl)).filter(Boolean))];
+  try {
+    await env.PROCESS_QUEUE.put(AUDIO_DONE_KEY, JSON.stringify(ids));
+    console.log(`[done] 從 Notion 重建已轉錄音清單：${ids.length} 個`);
+  } catch (e) {
+    console.warn('[done] KV 寫入失敗（這輪照用，下輪再重建）:', e.message);
+  }
+  return new Set(ids);
+}
+
+// 失敗不拋：清單漏掉的，排程會在建紀錄前的 Notion 查重（isAudioAlreadyProcessed）擋下並補回來
+async function addAudioDoneId(env, fileId) {
+  if (!fileId || !env.PROCESS_QUEUE) return;
+  try {
+    const ids = await env.PROCESS_QUEUE.get(AUDIO_DONE_KEY, 'json');
+    if (!ids) return;   // 清單還沒建：下次重建會從 Notion 讀到這筆
+    if (ids.includes(fileId)) return;
+    ids.push(fileId);
+    await env.PROCESS_QUEUE.put(AUDIO_DONE_KEY, JSON.stringify(ids));
+  } catch (e) {
+    console.warn(`[done] 加入 ${fileId} 失敗:`, e.message);
+  }
 }
 
 async function getMeeting(env, id) {
@@ -1879,6 +1921,7 @@ async function createNotionPage(env, markdown, parsed, audioUrl, processingInfo)
         children: initialChildren,
       }),
     });
+    await addAudioDoneId(env, fileIdFromUrl(audioUrl));
     if (restChildren.length > 0) {
       console.log(`[createNotionPage] 主體 100 已寫，附加 ${restChildren.length} blocks`);
       await notionAppendChildrenBatched(env, data.id, restChildren);
@@ -2961,7 +3004,7 @@ async function processWithPlaceholder(env, fileId, opts) {
   // dedup：Notion 已有任何此 fileId 的 entry（含待重試/失敗）→ skip
   // 待重試的交給 sweeper，永久失敗的不再重跑（opts.skipDedup：呼叫端剛查過）
   if (!(opts && opts.skipDedup) && await isAudioAlreadyProcessed(env, fileId)) {
-    return { success: false, heavy: false, error: 'Notion 已有此錄音的紀錄' };
+    return { success: false, heavy: false, alreadyInNotion: true, error: 'Notion 已有此錄音的紀錄' };
   }
   const fileMeta = await getDriveFileMeta(env, fileId);
   const parsed = parseFilename(fileMeta.name, fileMeta.createdTime);
@@ -3005,6 +3048,8 @@ const STUDY_CRONS = ['30 13 * * *'];   // 台北 21:30
 // 照 14 天的話 06:30 的錄音重試會被卡兩週；36 小時最多卡兩個早上。
 const STUDY_CATCHUP_CRONS = ['30 22 * * *'];   // 台北 06:30
 const STUDY_CATCHUP_MAX_AGE_HOURS = 36;
+
+const MAX_SKIPS_IN_NOTION = 5;   // 每輪最多跳過幾筆「清單漏掉、Notion 其實有」的錄音
 
 // opts.allowRetry：這輪可不可以做重試（cron 依時段決定；/admin/run-daily 預設可以）
 // opts.studyFirst：這輪要不要在重試／新錄音之前先處理預查
@@ -3105,18 +3150,12 @@ async function runDailyProcess(env, opts) {
     return;
   }
 
-  // 建已處理 set（一次 Notion 查詢，避免逐筆查詢）
-  // 用 audioUrl 解出 fileId，每個音檔 = 一筆紀錄，避免 date+type 撞 key
+  // 已經轉過的錄音（KV 清單，見 getAudioDoneIds）；用 fileId 比對，每個音檔 = 一筆紀錄
   let processedFileIds = new Set();
   try {
-    const { meetings } = await listMeetings(env);
-    meetings.forEach(m => {
-      const au = m.audioUrl || '';
-      const fm = au.match(/\/d\/([^/]+)/);
-      if (fm) processedFileIds.add(fm[1]);
-    });
+    processedFileIds = await getAudioDoneIds(env);
   } catch (e) {
-    console.warn('[daily] listMeetings 失敗，去重將回退到逐筆檢查:', e.message);
+    console.warn('[daily] 讀不到已轉錄音清單，去重將回退到逐筆檢查:', e.message);
   }
 
   // 過濾未處理 + 排序（今天上傳的優先，其他依檔名 desc）
@@ -3144,13 +3183,23 @@ async function runDailyProcess(env, opts) {
 
   console.log(`[daily] 候選 ${candidates.length} 個，未處理 ${unprocessed.length} 個`);
 
+  let skippedInNotion = 0;
   for (const file of unprocessed) {
     if (processed >= QUOTA) break;
+    // 每筆「清單漏掉、Notion 其實有」要多花 1 個 Notion 查詢 + 2 個 KV，限制筆數以免吃光請求額度
+    if (skippedInNotion >= MAX_SKIPS_IN_NOTION) {
+      console.log(`[daily] 已跳過 ${skippedInNotion} 筆清單漏掉的，本輪先停（已補回清單，下輪不會再碰到）`);
+      break;
+    }
     console.log(`[daily] [${processed + 1}/${QUOTA}] 處理 ${file.name}${file.uploadedToday ? ' (今天上傳)' : ''}`);
     try {
       // 統一走 placeholder：失敗會標「待重試」→ 之後這檔在 Notion 有紀錄
       // → 掃描 dedup 會跳過它 → 同一個壞檔不再每輪 cron 無限重掃
       const r = await processWithPlaceholder(env, file.id);
+      if (r.alreadyInNotion) {
+        skippedInNotion++;
+        await addAudioDoneId(env, file.id);
+      }
       if (r.success) {
         console.log(`[daily] ✓ ${file.name} → ${r.notionId}`);
         results.push({ name: file.name, ok: true, notionId: r.notionId });

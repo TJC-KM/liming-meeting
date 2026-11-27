@@ -112,18 +112,19 @@
 <text x="814" y="567" font-size="12.5" fill="#4a5164">　✎ 人工修正欄有填就用它</text>
 <text x="814" y="586" font-size="12.5" fill="#4a5164">問題討論分頁：討論日期、題目</text>
 <text x="814" y="605" font-size="12.5" fill="#4a5164">　✎ 可直接改題目、刪列、加列</text>
-<rect x="800" y="648" width="270" height="111" fill="#ffffff" stroke="#8b93a6" stroke-width="1.6" rx="7"/>
+<rect x="800" y="648" width="270" height="130" fill="#ffffff" stroke="#8b93a6" stroke-width="1.6" rx="7"/>
 <rect x="800" y="648" width="270" height="30" fill="#8b93a6" rx="7"/>
 <rect x="800" y="670" width="270" height="8" fill="#8b93a6"/>
 <text x="814" y="668" font-size="14.5" font-weight="700" fill="#ffffff">KV（暫存）</text>
 <text x="814" y="696" font-size="12.5" fill="#4a5164">轉錄排隊：聚會頁按「加入轉錄排隊」</text>
 <text x="814" y="715" font-size="12.5" fill="#4a5164">　寫入，下一輪排程處理</text>
-<text x="814" y="734" font-size="12.5" fill="#4a5164">行事曆快取、安排表備份</text>
-<rect x="800" y="777" width="270" height="73" fill="#ffffff" stroke="#8b93a6" stroke-width="1.6" rx="7"/>
-<rect x="800" y="777" width="270" height="30" fill="#8b93a6" rx="7"/>
-<rect x="800" y="799" width="270" height="8" fill="#8b93a6"/>
-<text x="814" y="797" font-size="14.5" font-weight="700" fill="#ffffff">心得回饋（另一本試算表，GAS）</text>
-<text x="814" y="825" font-size="12.5" fill="#4a5164">聚會頁「心得回饋」的留言</text>
+<text x="814" y="734" font-size="12.5" fill="#4a5164">已轉過的錄音清單（排程比對用）</text>
+<text x="814" y="753" font-size="12.5" fill="#4a5164">行事曆快取、安排表備份</text>
+<rect x="800" y="796" width="270" height="73" fill="#ffffff" stroke="#8b93a6" stroke-width="1.6" rx="7"/>
+<rect x="800" y="796" width="270" height="30" fill="#8b93a6" rx="7"/>
+<rect x="800" y="818" width="270" height="8" fill="#8b93a6"/>
+<text x="814" y="816" font-size="14.5" font-weight="700" fill="#ffffff">心得回饋（另一本試算表，GAS）</text>
+<text x="814" y="844" font-size="12.5" fill="#4a5164">聚會頁「心得回饋」的留言</text>
 <rect x="1170" y="162" width="300" height="225" fill="#ffffff" stroke="#7c9cc4" stroke-width="1.6" rx="7"/>
 <rect x="1170" y="162" width="300" height="30" fill="#7c9cc4" rx="7"/>
 <rect x="1170" y="184" width="300" height="8" fill="#7c9cc4"/>
