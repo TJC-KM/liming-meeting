@@ -540,9 +540,9 @@ function autoSkipReason(file, rules) {
 }
 
 // 切割門檻：超過此 byte 數的 MP3 會自動切兩半各跑 Gemini，再合併
-// 經驗值：25 MB MP3 ≈ 50-60 分鐘，是 Gemini free tier 的安全上限
-// 切割閾值預設 25MB（約 60 分鐘 128kbps mp3），可被 Config Sheet 的 split_threshold_mb 覆寫
-const DEFAULT_SPLIT_THRESHOLD_BYTES = 25 * 1024 * 1024;
+// 切割閾值預設 40MB，可被 Config Sheet 的 split_threshold_mb 覆寫。
+// 整份送時記憶體裡會有兩份錄音（下載的＋上傳用的），40MB 約 80MB，Worker 上限 128MB；理由與實測見維護說明 §3.1
+const DEFAULT_SPLIT_THRESHOLD_BYTES = 40 * 1024 * 1024;
 
 // 哪些 mime type 可以安全 byte-切（frame-based codec）
 // MP3 / AAC 每 frame 獨立可解碼，切點不對齊只丟 ~26ms
@@ -1017,6 +1017,16 @@ async function readGeminiJson(res, label) {
 //   extraContext: prepend 到 user prompt 之前（特殊指示）
 //   promptOverride: 完全替代從 Config 拿的 gemini_prompt（用於 split brain-dump 步驟）
 //   attempt: 內部 retry 計數（503/overloaded 自動重試 1 次，避免瞬間過載害整個流程死）
+// 新模型（Gemini 3 以後）預設會先思考再回答，長錄音容易超過 Cloudflare 的 100 秒上限。
+// 有設 GEMINI_THINKING_LEVEL 才送（2.5 不認得這個設定）；值與實測結果見 wrangler.toml。
+function geminiGenerationConfig(env, maxOutputTokens) {
+  const config = { temperature: 0.3, maxOutputTokens: maxOutputTokens };
+  if (env.GEMINI_THINKING_LEVEL) {
+    config.thinkingConfig = { thinkingLevel: env.GEMINI_THINKING_LEVEL };
+  }
+  return config;
+}
+
 async function geminiAnalyze(env, audioBytes, mimeType, fileName, extraContext, promptOverride, attempt) {
   attempt = attempt || 1;
   const MAX_ATTEMPTS = 1;  // ⭐ fail-fast，不在同一次背景任務內 retry。
@@ -1024,7 +1034,7 @@ async function geminiAnalyze(env, audioBytes, mimeType, fileName, extraContext, 
                             // 反而堆疊時間害 waitUntil 被 CF kill → placeholder 卡死。
                             // 改由 cron sweeper 用「全新 invocation」重跑（全新時間 + subrequest 預算）。
   const apiKey = env.GEMINI_API_KEY;
-  const model = env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const model = env.GEMINI_MODEL || 'gemini-3.6-flash';
   // Config Sheet 可覆寫 prompt / system
   const baseUserPrompt = promptOverride
     || await getConfigValue(env, 'gemini_prompt', DEFAULT_GEMINI_PROMPT);
@@ -1091,10 +1101,8 @@ async function geminiAnalyze(env, audioBytes, mimeType, fileName, extraContext, 
             { text: GEMINI_PROMPT },
           ],
         }],
-        generationConfig: {
-          temperature: 0.3,
-          maxOutputTokens: 12288,  // 中間值：比 16384 快、比 8192 不易被切斷。brain dump 用，merge 仍維持 16384
-        },
+        // 12288 是中間值：比 16384 快、比 8192 不易被切斷。brain dump 用，merge 仍維持 16384
+        generationConfig: geminiGenerationConfig(env, 12288),
       }),
     }
   );
@@ -1149,7 +1157,7 @@ async function geminiAnalyze(env, audioBytes, mimeType, fileName, extraContext, 
 async function geminiAnalyzeText(env, prompt, textInput, attempt) {
   attempt = attempt || 1;
   const apiKey = env.GEMINI_API_KEY;
-  const model = env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const model = env.GEMINI_MODEL || 'gemini-3.6-flash';
   const GEMINI_SYSTEM = await getConfigValue(env, 'gemini_system', DEFAULT_GEMINI_SYSTEM);
   if (!apiKey) throw new Error('未設定 GEMINI_API_KEY');
 
@@ -1168,10 +1176,7 @@ async function geminiAnalyzeText(env, prompt, textInput, attempt) {
             { text: textInput },
           ],
         }],
-        generationConfig: {
-          temperature: 0.3,
-          maxOutputTokens: 16384,
-        },
+        generationConfig: geminiGenerationConfig(env, 16384),
       }),
     }
   );
@@ -3472,7 +3477,7 @@ async function processAudio(env, payload, pageId) {
     }
 
     // 切割閾值從 Config Sheet 讀（MB），預設 25
-    const thresholdMB = parseFloat(await getConfigValue(env, 'split_threshold_mb', '25'));
+    const thresholdMB = parseFloat(await getConfigValue(env, 'split_threshold_mb', '40'));
     const thresholdBytes = isNaN(thresholdMB) ? DEFAULT_SPLIT_THRESHOLD_BYTES : thresholdMB * 1024 * 1024;
     const needSplit = fileSize > thresholdBytes
                    && SPLITTABLE_MIMES.indexOf(mimeType) >= 0;

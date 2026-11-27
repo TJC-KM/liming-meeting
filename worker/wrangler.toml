@@ -18,11 +18,16 @@ workers_dev = true
 
 [vars]
 # 錄音整理用的模型。寫死版本，不要用 "*-latest"：
-# 2026-06 與 2026-11-17 兩次改成 gemini-flash-latest，都因為最新模型塞車，大量 503／超過 100 秒沒回應，
-# 錄音幾乎全部轉檔失敗（11/26 實測：latest 3 次失敗 3 次、2.5-flash 3 次都 1 秒內成功），兩次都是改回 2.5-flash 解決。
-# Google 要收掉 2.5 時，先測新的固定版本（例如 gemini-3.5-flash）不塞車再換。
+# 2026-06 與 2026-11-17 兩次改成 gemini-flash-latest，都因為最新模型塞車，大量 503／超過 100 秒沒回應，錄音幾乎全部轉檔失敗。
+# 2026-12-01 Google 停用 gemini-2.5-flash（呼叫會自動改送 gemini-3.5-flash-lite），11/27 用 3 份錄音實測後換成 3.6-flash：
+#   3.6-flash：品質跟 2.5 相當；3.8-flash：3 次全部 503／逾時；3.5-flash-lite：快但內容短、會漏重點、寫錯事實。
+# 換模型前先用真的錄音測（成功率、秒數、內容），不要只問一句短話。
 # ⚠️ 後台改的值在下次 wrangler deploy 會被這裡蓋回去，兩邊要一致。
-GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_MODEL = "gemini-3.6-flash"
+# 思考程度（minimal / low / medium / high；3.6-flash 預設 medium）。只有 Gemini 3 以後的模型認得，換回 2.5 要刪掉這行。
+# 11/27 實測 3.6-flash：一次送整份 20.7MB 的錄音，medium 85 秒、low 20 秒；33MB 切兩半，medium 158 秒、low 63 秒，
+# 內容只少一點細節。Cloudflare 等 Gemini 超過 100 秒就中斷（524），medium 大檔會逾時，所以用 low。
+GEMINI_THINKING_LEVEL = "low"
 # 設定與資料都在試算表「查經聚會轉檔紀錄」（使用者自己的那本，2026-10-23 起）：
 #   Config 分頁 → 設定（Worker 讀 Config!A:B）
 #   安排表／問題討論分頁 → 系統寫、人可以改的資料
