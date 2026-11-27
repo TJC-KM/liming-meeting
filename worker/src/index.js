@@ -541,7 +541,7 @@ function autoSkipReason(file, rules) {
 
 // 切割門檻：超過此 byte 數的 MP3 會自動切兩半各跑 Gemini，再合併
 // 切割閾值預設 40MB，可被 Config Sheet 的 split_threshold_mb 覆寫。
-// 整份送時記憶體裡會有兩份錄音（下載的＋上傳用的），40MB 約 80MB，Worker 上限 128MB；理由與實測見維護說明 §3.1
+// 整份送時記憶體裡會有兩份錄音（下載的＋上傳用的），40MB 約 80MB，Worker 上限 128MB；理由與實測見 MAINTENANCE.md §3.1
 const DEFAULT_SPLIT_THRESHOLD_BYTES = 40 * 1024 * 1024;
 
 // 哪些 mime type 可以安全 byte-切（frame-based codec）
