@@ -44,10 +44,11 @@ const TYPE_TIMES = {
 export default {
   // 每日排程：處理近 2 天上傳、Notion 還沒紀錄的音檔
   async scheduled(event, env, ctx) {
+    const slot = taipeiSlot(event.scheduledTime);
     ctx.waitUntil(runDailyProcess(env, {
-      allowRetry: RETRY_CRONS.includes(event.cron),
-      studyFirst: STUDY_CRONS.includes(event.cron),
-      studyCatchup: STUDY_CATCHUP_CRONS.includes(event.cron),
+      slot: slot,
+      studyFirst: STUDY_SLOTS.includes(slot),
+      studyCatchup: STUDY_CATCHUP_SLOTS.includes(slot),
     }));
   },
 
@@ -2900,15 +2901,6 @@ async function findNextRetryPage(env) {
   return best;
 }
 
-// 重試一筆待重試項目。回傳 true = 這輪做了重活（呼叫端不該再處理別的檔）。
-async function retryOnePending(env) {
-  const retryPage = await findNextRetryPage(env);
-  if (!retryPage) return false;  // 沒有待重試項目 → cron 去處理新檔
-  const attempts = parseAttemptCount(retryPage.properties?.['狀態']?.select?.name);  // 已失敗次數
-  await rerunPage(env, retryPage, attempts, '自動重試');
-  return true;
-}
-
 // 在「同一筆」Notion 頁上重跑轉檔（自動重試、手動按重試共用）。回傳是否成功。
 // 這就是「全新 invocation 的全新預算」—— 跟原本失敗時是不同次 worker 執行。
 async function rerunPage(env, page, attemptsSoFar, label) {
@@ -3027,16 +3019,17 @@ async function processWithPlaceholder(env, fileId, opts) {
   }
 }
 
-// 哪幾個 cron 時段可以做重試（其他時段新檔優先）。
-//
-// 為什麼要分：重試原本排在每輪最前面，但待重試一積多（例如一次 54 筆），
-// 新上傳的主日講道就要等好幾週。依 Drive 實際上傳時間：週六上午的錄音在 12:30 那輪出現、
-// 下午的在 16:00、週二／週五晚上的在 21:30，06:30 那輪幾乎沒有新檔。
-// 所以 06:30、16:00 先重試，12:30、21:30 新檔優先 —— 週六兩場都還能當天轉完。
-// 改 wrangler.toml 的 crons 時這裡要一起改。
-const RETRY_CRONS = ['30 22 * * *', '0 8 * * *'];   // 台北 06:30、16:00
+// 這一輪是台北幾點幾分（例 '21:47'），下面兩份時段清單照它決定這輪要不要先做預查。
+// 時段：12:30、16:00、21:30、21:47。
+// 改 wrangler.toml 的 crons 時，兩份清單要一起改，漏改不會報錯，那一輪的預查會靜靜停掉。
+function taipeiSlot(scheduledTime) {
+  const t = new Date(scheduledTime + 8 * 60 * 60 * 1000);
+  const hh = String(t.getUTCHours()).padStart(2, '0');
+  const mm = String(t.getUTCMinutes()).padStart(2, '0');
+  return hh + ':' + mm;
+}
 
-// 哪一輪 cron 優先處理預查（台北 21:30）。
+// 哪一輪優先處理預查（台北 21:30）。
 //
 // 為什麼需要指定一輪：預查排在最後一步、條件是「本輪完全沒做錄音」，但四輪都有事做
 // —— 12:30／21:30 轉錄音（2026-09 修好 Drive 翻頁後有約 900 份舊錄音可轉，每輪都撈得到）、
@@ -3044,27 +3037,27 @@ const RETRY_CRONS = ['30 22 * * *', '0 8 * * *'];   // 台北 06:30、16:00
 // 沒有一筆落在 cron 時段，全是人工點或 2026-08 的批次補檔。
 //
 // 為什麼選 21:30：預查固定在**週三晚上 20:00～21:15** 上傳（2026-04～10 共 23 次都是），
-// 這一輪剛好在那之後，當晚就能上網站。改 wrangler.toml 的 crons 時這裡要一起改。
-const STUDY_CRONS = ['30 13 * * *'];   // 台北 21:30
+// 這一輪剛好在那之後，當晚就能上網站。
+const STUDY_SLOTS = ['21:30'];
 
-// 06:30 那輪也先補轉「剛上傳、21:30 沒趕上」的預查（2026-10-29 使用者要求）：
+// 21:47 那輪也先補轉「剛上傳、21:30 沒趕上」的預查（原本在 06:30，2026-10-29 使用者要求）：
 // 主領晚於 21:30 才上傳時，邀請頁的題目與文件不用等到隔天晚上。
 // 只看 36 小時內上傳的 —— 預查失敗不留紀錄，轉不過的檔會每輪重來，
-// 照 14 天的話 06:30 的錄音重試會被卡兩週；36 小時最多卡兩個早上。
-const STUDY_CATCHUP_CRONS = ['30 22 * * *'];   // 台北 06:30
+// 照 14 天的話 21:47 的錄音會被卡兩週；36 小時最多卡兩個晚上。
+const STUDY_CATCHUP_SLOTS = ['21:47'];
 const STUDY_CATCHUP_MAX_AGE_HOURS = 36;
 
 const MAX_SKIPS_IN_NOTION = 5;   // 每輪最多跳過幾筆「清單漏掉、Notion 其實有」的錄音
 
-// opts.allowRetry：這輪可不可以做重試（cron 依時段決定；/admin/run-daily 預設可以）
+// opts.slot：台北幾點幾分的那一輪（只用來寫 log；/admin/run-daily 手動跑的沒有）
 // opts.studyFirst：這輪要不要在重試／新錄音之前先處理預查
 // opts.studyCatchup：同上，但只補 STUDY_CATCHUP_MAX_AGE_HOURS 內剛上傳的
 async function runDailyProcess(env, opts) {
-  const allowRetry = !opts || opts.allowRetry !== false;
   const studyFirst = !!(opts && opts.studyFirst);
   const studyCatchup = !!(opts && opts.studyCatchup);
   const QUOTA = parseInt(env.QUOTA_PER_RUN || '5', 10);
-  console.log(`[daily] start at ${new Date().toISOString()}, quota=${QUOTA}, allowRetry=${allowRetry}, studyFirst=${studyFirst}`);
+  const slot = (opts && opts.slot) || '手動';
+  console.log(`[daily] start at ${new Date().toISOString()}, slot=${slot}, quota=${QUOTA}, studyFirst=${studyFirst}, studyCatchup=${studyCatchup}`);
 
   // 卡死救援每輪都做（只是改狀態，不算重活）
   await detectStuckPages(env);
@@ -3119,7 +3112,7 @@ async function runDailyProcess(env, opts) {
     return { quota: QUOTA, processed, results };
   }
 
-  // ⭐ 預查優先（只在 STUDY_CRONS 時段）。預查約 30 個 subrequest，跟錄音相加會撞破
+  // ⭐ 預查優先（只在 STUDY_SLOTS 時段）。預查約 30 個 subrequest，跟錄音相加會撞破
   //    free tier 的 50，所以有做預查就結束本輪（錄音讓給其他三輪）。
   if ((studyFirst || studyCatchup) && processed === 0) {
     try {
@@ -3135,24 +3128,20 @@ async function runDailyProcess(env, opts) {
     }
   }
 
-  // ⭐ 重試（只在 RETRY_CRONS 時段）。有做重試就跳過新檔（一次 cron 只做一件重活）
-  if (allowRetry && processed === 0) {
-    try {
-      if (await retryOnePending(env)) {
-        console.log('[daily] 本輪用於重試，跳過新檔處理');
-        return { mode: 'retry' };
-      }
-    } catch (e) {
-      console.warn('[daily] 重試階段出錯，繼續處理新檔:', e.message);
-    }
+  // ⭐ 待重試和新錄音一起比，挑聚會日期最新的一份做（每個時段都一樣，見下方「重試還是新錄音」）
+  let retryPage = null;
+  try {
+    retryPage = await findNextRetryPage(env);
+  } catch (e) {
+    console.warn('[daily] 查待重試出錯，本輪只看新錄音:', e.message);
   }
 
   let candidates;
   try {
     candidates = await listAllAudioCandidates(env);
   } catch (e) {
-    console.error('[daily] 列檔失敗:', e.message);
-    return;
+    console.error('[daily] 列檔失敗，本輪只看待重試:', e.message);
+    candidates = [];
   }
 
   // 已經轉過的錄音（KV 清單，見 getAudioDoneIds）；用 fileId 比對，每個音檔 = 一筆紀錄
@@ -3187,6 +3176,25 @@ async function runDailyProcess(env, opts) {
     });
 
   console.log(`[daily] 候選 ${candidates.length} 個，未處理 ${unprocessed.length} 個`);
+
+  // 重試還是新錄音：比聚會日期，待重試的比最新的新錄音還新才重試；同一天先轉新錄音（還沒試過）。
+  // 一輪只做一份，做了重試就結束。
+  if (retryPage && processed === 0) {
+    const retryDate = (retryPage.properties?.['聚會日期']?.date?.start || '').slice(0, 10);
+    let newestDate = '';
+    if (unprocessed.length > 0) newestDate = unprocessed[0].parsed.dateStr;
+    if (unprocessed.length === 0 || retryDate > newestDate) {
+      console.log(`[daily] 本輪重試 ${retryDate}（最新的新錄音是 ${newestDate || '沒有'}）`);
+      const attempts = parseAttemptCount(retryPage.properties?.['狀態']?.select?.name);  // 已失敗次數
+      try {
+        await rerunPage(env, retryPage, attempts, '自動重試');
+      } catch (e) {
+        console.warn('[daily] 重試出錯:', e.message);
+      }
+      return { mode: 'retry' };
+    }
+    console.log(`[daily] 新錄音 ${newestDate} 不比待重試的 ${retryDate} 舊，本輪轉新錄音`);
+  }
 
   let skippedInNotion = 0;
   for (const file of unprocessed) {

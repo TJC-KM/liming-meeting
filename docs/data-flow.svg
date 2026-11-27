@@ -49,13 +49,13 @@
 <text x="44" y="692" font-size="12.5" fill="#4a5164">改完 1 分鐘生效，不用重新部署</text>
 <rect x="345" y="154" width="375" height="688" fill="#f1f3f7" stroke="#b9c2d4" rx="8"/>
 <text x="359" y="176" font-size="14.5" font-weight="700" fill="#1a1d24">Cloudflare Worker：church-meeting-api</text>
-<text x="359" y="196" font-size="12" fill="#5c6270">排程每天 06:30 · 12:30 · 16:00 · 21:30，每次處理一份</text>
+<text x="359" y="196" font-size="12" fill="#5c6270">排程每天 12:30 · 16:00 · 21:30 · 21:47，每次處理一份</text>
 <rect x="360" y="212" width="345" height="168" fill="#ffffff" stroke="#7c9cc4" stroke-width="1.6" rx="7"/>
 <rect x="360" y="212" width="345" height="30" fill="#7c9cc4" rx="7"/>
 <rect x="360" y="234" width="345" height="8" fill="#7c9cc4"/>
 <text x="374" y="232" font-size="14.5" font-weight="700" fill="#ffffff">錄音轉檔</text>
-<text x="374" y="260" font-size="12.5" fill="#4a5164">順序：手動排隊 → 重試（06:30、16:00）→ 新檔</text>
-<text x="374" y="279" font-size="12.5" fill="#4a5164">　三種都是聚會日期新的先</text>
+<text x="374" y="260" font-size="12.5" fill="#4a5164">順序：手動排隊 → 待重試和新檔比日期</text>
+<text x="374" y="279" font-size="12.5" fill="#4a5164">　都是聚會日期新的先</text>
 <text x="374" y="298" font-size="12.5" fill="#4a5164">略過：婚禮、喪禮、詩班；&gt;150MB 或 &lt;1MB</text>
 <text x="374" y="317" font-size="12.5" fill="#4a5164">下載錄音 → Gemini 整理成</text>
 <text x="374" y="336" font-size="12.5" fill="#4a5164">　簡易重點／完整重點／參考經文</text>
@@ -64,7 +64,7 @@
 <rect x="360" y="392" width="345" height="30" fill="#7fa87f" rx="7"/>
 <rect x="360" y="414" width="345" height="8" fill="#7fa87f"/>
 <text x="374" y="412" font-size="14.5" font-weight="700" fill="#ffffff">預查轉檔</text>
-<text x="374" y="440" font-size="12.5" fill="#4a5164">21:30 處理 14 天內上傳的；06:30 補轉 36 小時內的</text>
+<text x="374" y="440" font-size="12.5" fill="#4a5164">21:30 處理 14 天內上傳的；21:47 補轉 36 小時內的</text>
 <text x="374" y="459" font-size="12.5" fill="#4a5164">抽出純文字＋產生「完整文件」PDF</text>
 <text x="374" y="478" font-size="12.5" fill="#4a5164">日期：文件前 12 行 → 沒有就用上傳時間推算週三</text>
 <text x="374" y="497" font-size="12.5" fill="#4a5164">寫進 Notion（主題、講員從檔名解析）</text>
