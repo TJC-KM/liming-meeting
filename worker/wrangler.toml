@@ -42,14 +42,14 @@ CONFIG_FALLBACK_SHEET_ID = "1F7fP03oexK4lrerV-hRHM1ooKirwZnuguCerGK6jogo"
 # 第 2 個檔就會爆「Too many subrequests」→ 一次 cron 只跑 1 個檔
 QUOTA_PER_RUN = "1"
 
-# 排程：每天台北 12:30、16:00、21:30、21:47（UTC 04:30、08:00、13:30、13:47）
+# 排程：每天台北 06:30、12:30、16:00、21:47（UTC 前一天 22:30、04:30、08:00、13:47）
 # 4 個時段 × 每次 1 檔 = 一天最多 4 檔自動處理
 # Cloudflare Free 方案「整個帳號」最多 5 個 cron，黎明寶庫（liminguploader）用掉 1 個，這裡最多 4 個
 # 每一輪要不要先做預查看台北時間（src/index.js 的 STUDY_SLOTS、STUDY_CATCHUP_SLOTS），
 # 改時間時那兩份清單、meeting.js 的說明文字與 getNextScheduleTime() 都要一起改
 # Cron 格式：minute hour day-of-month month day-of-week（時間都是 UTC）
 [triggers]
-crons = ["30 4 * * *", "0 8 * * *", "30 13 * * *", "47 13 * * *"]
+crons = ["30 22 * * *", "30 4 * * *", "0 8 * * *", "47 13 * * *"]
 
 # KV：手動轉錄排隊（建立後填入 id）
 # 建立指令：npx wrangler kv namespace create PROCESS_QUEUE

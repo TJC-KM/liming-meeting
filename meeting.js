@@ -278,7 +278,7 @@
     h += '<button type="button" class="action-btn" id="btnQueue">📋 加入轉錄排隊</button>';
     h += '</div>';
     if (qSizeMB) h += '<p class="meeting-info-note">檔案大小：' + escapeHtml(qSizeMB) + ' MB</p>';
-    h += '<p class="meeting-info-note">排隊後將於下次排程時間（每天 12:30、16:00、21:30、21:47）自動轉錄。</p>';
+    h += '<p class="meeting-info-note">排隊後將於下次排程時間（每天 06:30、12:30、16:00、21:47）自動轉錄。</p>';
     h += '</aside>';
 
     h += '<div class="meeting-body"></div>';
@@ -305,7 +305,7 @@
   }
 
   function getNextScheduleTime(skip) {
-    var slots = [12*60+30, 16*60, 21*60+30, 21*60+47];
+    var slots = [6*60+30, 12*60+30, 16*60, 21*60+47];
     var now = new Date();
     var taipeiMin = ((now.getUTCHours() + 8) % 24) * 60 + now.getUTCMinutes();
     var found = 0;
@@ -475,7 +475,7 @@
       h += '<div class="proc-icon">⏳</div>';
       h += '<div class="proc-body">';
       h += '<div class="proc-title">已排入自動重試佇列（' + escapeHtml(m.status) + '）</div>';
-      h += '<div class="proc-sub">系統會在背景自動再試（每個排程時段都可能重試，聚會日期新的先）。<strong>你可以關閉此頁</strong>，稍後再回來看；想早點處理可以按下方「重試」，會排進下一次排程。</div>';
+      h += '<div class="proc-sub">系統會在背景自動再試（每個排程時段都可能重試，聚會日期新的先，同一份至少隔 6 小時）。<strong>你可以關閉此頁</strong>，稍後再回來看；想早點處理可以按下方「重試」，會排進下一次排程。</div>';
       if (m.processingError) h += '<div class="proc-err">' + escapeHtml(m.processingError) + '</div>';
       var rfid = '';
       if (m.audioUrl) { var rm = m.audioUrl.match(/\/d\/([^\/]+)/); if (rm) rfid = rm[1]; }
@@ -502,7 +502,7 @@
       if (retryFid && !fileProblem) {
         var dateStr = (m.date || '').substring(0, 10);
         h += '<button type="button" id="retryBtn" class="proc-retry-btn" data-fileid="' + escapeAttr(retryFid) + '" data-date="' + escapeAttr(dateStr) + '" data-type="' + escapeAttr(m.type || '') + '">🔁 重試</button>';
-        h += '<div class="proc-sub">按下後會排進下一次排程（每天 12:30、16:00、21:30、21:47）重新轉錄這一筆</div>';
+        h += '<div class="proc-sub">按下後會排進下一次排程（每天 06:30、12:30、16:00、21:47）重新轉錄這一筆</div>';
       } else if (fileProblem) {
         h += '<div class="proc-sub">請依上面的說明處理檔案後重新上傳</div>';
       } else {
