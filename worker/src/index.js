@@ -1032,6 +1032,37 @@ function geminiGenerationConfig(env, maxOutputTokens) {
   return config;
 }
 
+// Gemini 的回覆可能分成好幾段（parts），要全部接起來；thought 那段是模型的思考過程，不是內容
+function geminiText(genData) {
+  const parts = genData?.candidates?.[0]?.content?.parts || [];
+  return parts.filter(p => p && p.text && !p.thought).map(p => p.text).join('');
+}
+
+const GEMINI_STOP_LABELS = {
+  STOP: '正常結束，但沒有文字',
+  MAX_TOKENS: '超過輸出長度上限',
+  SAFETY: '被安全過濾擋下',
+  RECITATION: '跟既有文章太像，被擋下',
+  PROHIBITED_CONTENT: '被禁止內容規則擋下',
+  BLOCKLIST: '含有禁用詞，被擋下',
+  SPII: '疑似含敏感個資，被擋下',
+  LANGUAGE: '不支援的語言',
+  OTHER: 'Google 沒有說明原因',
+};
+
+// 沒拿到文字時，把 Gemini 停止的原因寫成一句，會進 Notion「處理錯誤」。
+// ⚠️ 判斷忙線／額度的正規式不要拿這句去比：token 數可能剛好含 503、429
+function geminiStopReason(genData) {
+  const cand = genData?.candidates?.[0];
+  const code = cand?.finishReason || genData?.promptFeedback?.blockReason || '';
+  const usage = genData?.usageMetadata || {};
+  const label = GEMINI_STOP_LABELS[code];
+  let reason = code ? `停止原因：${code}${label ? ' ' + label : ''}` : '停止原因：Google 沒有回傳';
+  if (cand?.finishMessage) reason += `；${String(cand.finishMessage).substring(0, 150)}`;
+  reason += `；段數 ${(cand?.content?.parts || []).length}、思考 ${usage.thoughtsTokenCount || 0}、輸出 ${usage.candidatesTokenCount || 0} token`;
+  return reason;
+}
+
 async function geminiAnalyze(env, audioBytes, mimeType, fileName, extraContext, promptOverride, attempt) {
   attempt = attempt || 1;
   const MAX_ATTEMPTS = 1;  // ⭐ fail-fast，不在同一次背景任務內 retry。
@@ -1133,16 +1164,17 @@ async function geminiAnalyze(env, audioBytes, mimeType, fileName, extraContext, 
     if (/api key|API_KEY|permission/i.test(rawMsg)) {
       throw new Error('Gemini API Key 無效或權限不足');
     }
+    if (!genData?.error) throw new Error(`Gemini 生成失敗 (HTTP ${errCode})：無回應（${geminiStopReason(genData)}）`);
     throw new Error(`Gemini 生成失敗 (HTTP ${errCode}): ${rawMsg}`);
   }
   const usedModel = model;
 
   console.log(`使用模型：${usedModel}`);
   const candidate = genData.candidates[0];
-  let text = candidate?.content?.parts?.[0]?.text || '';
+  let text = geminiText(genData);
   const finishReason = candidate?.finishReason || '';
 
-  if (!text) throw new Error('Gemini 無回傳內容');
+  if (!text) throw new Error(`Gemini 無回傳內容（${geminiStopReason(genData)}）`);
 
   // 移除可能包裹的 markdown code block
   text = text.replace(/^```(?:markdown|md)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
@@ -1197,11 +1229,11 @@ async function geminiAnalyzeText(env, prompt, textInput, attempt) {
   }
 
   const cand = genData.candidates[0];
-  const text = cand?.content?.parts?.map(p => p.text).filter(Boolean).join('') || '';
+  const text = geminiText(genData);
   if (cand?.finishReason === 'MAX_TOKENS') {
     console.warn('[Gemini] 整合輸出達到 MAX_TOKENS 上限，內容可能不完整');
   }
-  if (!text) throw new Error('Gemini 整合未回傳任何內容');
+  if (!text) throw new Error(`Gemini 整合未回傳任何內容（${geminiStopReason(genData)}）`);
   return text;
 }
 
