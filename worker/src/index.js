@@ -786,7 +786,7 @@ function _legacyParseFilename_unused(name, createdTime) {
 // =============================================================================
 
 // === 預設 prompt（fallback；可被 Config Sheet 蓋過）===
-const DEFAULT_GEMINI_SYSTEM = '你必須使用繁體中文（台灣）回覆所有內容。即使錄音是英文或其他語言，輸出的整理紀錄也必須完全用繁體中文。不要使用簡體中文、英文或其他語言（除了標註 NKJV 英文經文）。';
+const DEFAULT_GEMINI_SYSTEM = '你必須使用繁體中文（台灣）回覆所有內容。即使錄音是英文或其他語言，輸出的整理紀錄也必須完全用繁體中文。不要使用簡體中文、英文或其他語言（除了標註 NASB 英文經文）。';
 
 // 切割模式下，前/後半段給 Gemini 的特殊 context（已停用，由 3-step pipeline 取代）
 // 保留只是向後相容，新的 split 路徑用 DEFAULT_SPLIT_SUMMARY_PROMPT
@@ -859,7 +859,7 @@ const DEFAULT_SPLIT_MERGE_PROMPT = `你是教會聚會紀錄的「整合彙整�
 
 ＜該節中文經文（和合本神版）＞
 
-＜該節英文經文（NKJV，末尾標註 (Book Chapter:Verse NKJV)）＞
+＜該節英文經文（NASB，末尾標註 (Book Chapter:Verse NASB)）＞
 
 （若本場未明確引用任何經文，此段寫「（本場未明確引用經文）」即可。）
 
@@ -872,12 +872,12 @@ const DEFAULT_SPLIT_MERGE_PROMPT = `你是教會聚會紀錄的「整合彙整�
 
 【經文格式】
 - 中文經文用和合本神版（不要用上帝版），請從「## 書卷 章:節」開始
-- 英文經文用 NKJV，每節末尾標註 (Book Chapter:Verse NKJV)
+- 英文經文用 NASB 2020 年版，每節末尾標註 (Book Chapter:Verse NASB)
 - 聖經書卷名使用繁體中文全名（如「約翰福音」非「約」）
 
 【語言】
 - 必須繁體中文（台灣用語）
-- 除 NKJV 英文經文外不可有英文或簡體中文
+- 除 NASB 英文經文外不可有英文或簡體中文
 
 【教派慣用語】
 - 此教會為「真耶穌教會」，週六為「安息日」
@@ -891,7 +891,7 @@ const DEFAULT_GEMINI_PROMPT = `你是教會聚會紀錄整理助手。請仔細�
 
 【語言要求 - 最重要】
 - 整份輸出**必須是繁體中文（台灣用語）**
-- 除了 NKJV 英文經文段落外，其他不可出現英文或簡體中文
+- 除了 NASB 英文經文段落外，其他不可出現英文或簡體中文
 
 【格式範例】
 
@@ -921,14 +921,14 @@ const DEFAULT_GEMINI_PROMPT = `你是教會聚會紀錄整理助手。請仔細�
 
 ＜該節中文經文（和合本神版）＞
 
-＜該節英文經文（NKJV，末尾標註 (Book Chapter:Verse NKJV)）＞
+＜該節英文經文（NASB，末尾標註 (Book Chapter:Verse NASB)）＞
 
 （若本場未明確引用任何經文，此段寫「（本場未明確引用經文）」即可。）
 
 【注意事項】
 - 參考經文必須是講道中「實際出現」的經文，不要自行補充或照抄範例
 - 中文經文用和合本神版（不要用上帝版）
-- 英文經文用 NKJV，每節末尾必須標註 (Book Chapter:Verse NKJV)
+- 英文經文用 NASB 2020 年版，每節末尾必須標註 (Book Chapter:Verse NASB)
 - 聖經書卷名使用繁體中文全名（如「約翰福音」非「約」）
 - 完整重點要詳盡，保留講者引用的故事、見證、實例、勸勉，寧可詳細不要遺漏
 - 列出講道中明確引用或反覆強調的所有經文，不要遺漏
@@ -1042,7 +1042,7 @@ const GEMINI_STOP_LABELS = {
   STOP: '正常結束，但沒有文字',
   MAX_TOKENS: '超過輸出長度上限',
   SAFETY: '被安全過濾擋下',
-  RECITATION: '跟既有文章太像，被擋下',
+  RECITATION: '跟既有作品太像，被擋下；改成經文只列章節再送一次，還是被擋',
   PROHIBITED_CONTENT: '被禁止內容規則擋下',
   BLOCKLIST: '含有禁用詞，被擋下',
   SPII: '疑似含敏感個資，被擋下',
@@ -1058,9 +1058,40 @@ function geminiStopReason(genData) {
   const usage = genData?.usageMetadata || {};
   const label = GEMINI_STOP_LABELS[code];
   let reason = code ? `停止原因：${code}${label ? ' ' + label : ''}` : '停止原因：Google 沒有回傳';
-  if (cand?.finishMessage) reason += `；${String(cand.finishMessage).substring(0, 150)}`;
+  if (cand?.finishMessage && !label) reason += `；${String(cand.finishMessage).substring(0, 150)}`;
   reason += `；段數 ${(cand?.content?.parts || []).length}、思考 ${usage.thoughtsTokenCount || 0}、輸出 ${usage.candidatesTokenCount || 0} token`;
   return reason;
+}
+
+// 被 RECITATION 擋下（產出太像既有作品）時，接在原本指示後面再送一次
+const RECITATION_RETRY_NOTE = `【經文只列章節 — 最優先，蓋過前面的指示】
+- 「# 參考經文」段（若有）每節只寫「## 書卷全名 章:節」一行，不要寫經文內文，中文、英文都不要
+- 其他段落提到經文時，用自己的話說明並標註章節，不要逐字抄經文、詩歌歌詞或其他文章
+- 其餘的格式、段落與字數要求，照前面的指示`;
+
+// 送 generateContent。被 RECITATION 擋下就當場改成「經文只列章節」再送一次：
+// 同樣的指示重送多半還是被擋，三次自動重試會白白用掉。錄音不用重新上傳。
+async function geminiGenerate(apiKey, model, system, parts, generationConfig, step) {
+  const send = async (sendParts) => {
+    const res = await fetch(
+      `${GEMINI_BASE}/models/${model}:generateContent?key=${apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          // 系統指令：強制語言為繁體中文（比 user prompt 權重高）
+          system_instruction: { parts: [{ text: system }] },
+          contents: [{ parts: sendParts }],
+          generationConfig: generationConfig,
+        }),
+      }
+    );
+    return { status: res.status, data: await readGeminiJson(res, step) };
+  };
+  const first = await send(parts);
+  if (first.data?.candidates?.[0]?.finishReason !== 'RECITATION') return first;
+  console.warn(`[Gemini] ${step}被 RECITATION 擋下，改成經文只列章節再送一次`);
+  return send([...parts, { text: RECITATION_RETRY_NOTE }]);
 }
 
 async function geminiAnalyze(env, audioBytes, mimeType, fileName, extraContext, promptOverride, attempt) {
@@ -1123,26 +1154,19 @@ async function geminiAnalyze(env, audioBytes, mimeType, fileName, extraContext, 
   if (state !== 'ACTIVE') throw new Error('Gemini 檔案 ACTIVE 等待超時（27 秒），請稍後再試');
 
   // 3. generateContent — 不重試、不 fallback，失敗就直接拋（讓使用者手動重試）
-  const genRes = await fetch(
-    `${GEMINI_BASE}/models/${model}:generateContent?key=${apiKey}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        // 系統指令：強制語言為繁體中文（比 user prompt 權重高）
-        system_instruction: { parts: [{ text: GEMINI_SYSTEM }] },
-        contents: [{
-          parts: [
-            { file_data: { mime_type: mimeType, file_uri: upData.file.uri } },
-            { text: GEMINI_PROMPT },
-          ],
-        }],
-        // 12288 是中間值：比 16384 快、比 8192 不易被切斷。brain dump 用，merge 仍維持 16384
-        generationConfig: geminiGenerationConfig(env, 12288),
-      }),
-    }
+  const genRes = await geminiGenerate(
+    apiKey,
+    model,
+    GEMINI_SYSTEM,
+    [
+      { file_data: { mime_type: mimeType, file_uri: upData.file.uri } },
+      { text: GEMINI_PROMPT },
+    ],
+    // 12288 是中間值：比 16384 快、比 8192 不易被切斷。brain dump 用，merge 仍維持 16384
+    geminiGenerationConfig(env, 12288),
+    '分析'
   );
-  const genData = await readGeminiJson(genRes, '分析');
+  const genData = genRes.data;
 
   if (!genData?.candidates) {
     const rawMsg = genData?.error?.message || '無回應';
@@ -1200,24 +1224,18 @@ async function geminiAnalyzeText(env, prompt, textInput, attempt) {
 
   console.log(`使用模型：${model} (純文字, attempt ${attempt})`);
 
-  const genRes = await fetch(
-    `${GEMINI_BASE}/models/${model}:generateContent?key=${apiKey}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: GEMINI_SYSTEM }] },
-        contents: [{
-          parts: [
-            { text: prompt },
-            { text: textInput },
-          ],
-        }],
-        generationConfig: geminiGenerationConfig(env, 16384),
-      }),
-    }
+  const genRes = await geminiGenerate(
+    apiKey,
+    model,
+    GEMINI_SYSTEM,
+    [
+      { text: prompt },
+      { text: textInput },
+    ],
+    geminiGenerationConfig(env, 16384),
+    '整合'
   );
-  const genData = await readGeminiJson(genRes, '整合');
+  const genData = genRes.data;
 
   if (!genData?.candidates) {
     const rawMsg = genData?.error?.message || '無回應';
@@ -1352,8 +1370,8 @@ function markdownToNotionBlocks(md) {
       blocks.push(richBlock('heading_3', line.slice(5).trim()));
     } else if (/^[-*•]\s/.test(line)) {
       blocks.push(richBlock('bulleted_list_item', line.replace(/^[-*•]\s+/, '')));
-    } else if (inVerses && /NKJV\)\s*$/.test(line)) {
-      // NKJV 英文經文 → 斜體灰色
+    } else if (inVerses && /\b(NASB|NKJV)[^()]*\)\s*$/.test(line)) {
+      // 英文經文（2026-12-01 起 NASB，之前是 NKJV）→ 斜體灰色
       blocks.push(applyAnnotation(richBlock('paragraph', line, 'gray'), { italic: true }));
     } else if (inVerses) {
       // 參考經文段的中文經文 → quote 引用區塊（左側有條線，較精緻）
