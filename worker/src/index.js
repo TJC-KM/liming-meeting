@@ -4495,8 +4495,13 @@ function looksLikeQuestions(qs) {
   return qs.length > 0 && qs.filter(q => Q_WORDS.test(q)).length * 2 >= qs.length;
 }
 
+// PDF 抽出來的字有時把下一題接在同一行（蔡學章弟兄 12/2：「…試分享你的看法。  Q2: 今天…」），
+// 句尾後面又出現「Q2:」這種題號，就從那裡拆成兩行。只認 Q 開頭的題號：純數字「2.」在內文裡太常見
+const Q_INLINE_NEXT = /(?<=[。．？?！!」』）)])\s*(?=Q\s*\d{1,2}\s*[\.、．:：)）])/i;
+
 function extractDiscussionQuestions(text) {
-  const lines = String(text || '').split('\n').map(s => s.trim()).filter(Boolean);
+  const lines = String(text || '').split('\n').map(s => s.trim()).filter(Boolean)
+    .flatMap(s => s.split(Q_INLINE_NEXT).map(x => x.trim()).filter(Boolean));
   for (let i = lines.length - 1; i >= 0; i--) {
     const h = lines[i];
     if (h.length > 30 || !Q_SECTION.test(h)) continue;
