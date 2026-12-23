@@ -278,7 +278,7 @@
     h += '<button type="button" class="action-btn" id="btnQueue">📋 加入轉錄排隊</button>';
     h += '</div>';
     if (qSizeMB) h += '<p class="meeting-info-note">檔案大小：' + escapeHtml(qSizeMB) + ' MB</p>';
-    h += '<p class="meeting-info-note">排隊後將於下次排程時間（每天 06:30、12:30、16:00、21:47）自動轉錄。</p>';
+    h += '<p class="meeting-info-note">排隊後將於下次排程時間（每天 06:32、12:32、15:32、21:32）自動轉錄。</p>';
     h += '</aside>';
 
     h += '<div class="meeting-body"></div>';
@@ -305,7 +305,7 @@
   }
 
   function getNextScheduleTime(skip) {
-    var slots = [6*60+30, 12*60+30, 16*60, 21*60+47];
+    var slots = [6*60+32, 12*60+32, 15*60+32, 21*60+32];
     var now = new Date();
     var taipeiMin = ((now.getUTCHours() + 8) % 24) * 60 + now.getUTCMinutes();
     var found = 0;
@@ -502,7 +502,7 @@
       if (retryFid && !fileProblem) {
         var dateStr = (m.date || '').substring(0, 10);
         h += '<button type="button" id="retryBtn" class="proc-retry-btn" data-fileid="' + escapeAttr(retryFid) + '" data-date="' + escapeAttr(dateStr) + '" data-type="' + escapeAttr(m.type || '') + '">🔁 重試</button>';
-        h += '<div class="proc-sub">按下後會排進下一次排程（每天 06:30、12:30、16:00、21:47）重新轉錄這一筆</div>';
+        h += '<div class="proc-sub">按下後會排進下一次排程（每天 06:32、12:32、15:32、21:32）重新轉錄這一筆</div>';
       } else if (fileProblem) {
         h += '<div class="proc-sub">請依上面的說明處理檔案後重新上傳</div>';
       } else {

@@ -45,6 +45,11 @@ export default {
   // 每日排程：處理近 2 天上傳、Notion 還沒紀錄的音檔
   async scheduled(event, env, ctx) {
     const slot = taipeiSlot(event.scheduledTime);
+    // 不是原本四個時段的，都是加速輪（見 runBoost）
+    if (!REGULAR_SLOTS.includes(slot)) {
+      ctx.waitUntil(runBoost(env, { slot, nowMs: event.scheduledTime }));
+      return;
+    }
     ctx.waitUntil(runDailyProcess(env, {
       slot: slot,
       studyFirst: STUDY_SLOTS.includes(slot),
@@ -262,6 +267,25 @@ export default {
         const envOverride = limit ? Object.assign({}, env, { QUOTA_PER_RUN: limit }) : env;
         const result = await runDailyProcess(envOverride);
         return cors(json(result || { ok: true }), origin);
+      }
+
+      // -- Admin: 加速輪（見 runBoost）。dry=1 只看會挑哪一份；force=1 不看時段馬上跑一份
+      //    （每天上限、配額用完照樣擋，會真的轉檔、寫 Notion，HTTP 要等 1～3 分鐘）--
+      if (path === '/admin/run-boost' && (request.method === 'POST' || request.method === 'GET')) {
+        const dry = params.get('dry') === '1';
+        const force = params.get('force') === '1';
+        if (!dry && !force) return cors(json({ error: '要帶 dry=1（只看會挑哪一份）或 force=1（馬上跑一份）' }, 400), origin);
+        return cors(json(await runBoost(env, { dry, force })), origin);
+      }
+
+      // -- Admin: 加速輪紀錄（?date=YYYY-MM-DD，預設今天、台北日期）：每天的回報從這裡讀 --
+      if (path === '/admin/boost-log' && request.method === 'GET') {
+        const date = params.get('date') || taipeiDate(Date.now());
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return cors(json({ error: 'date 需為 YYYY-MM-DD' }, 400), origin);
+        if (!env.PROCESS_QUEUE) return cors(json({ error: 'KV PROCESS_QUEUE 未設定' }, 500), origin);
+        const day = await getBoostDay(env, date);
+        const failed = (await env.PROCESS_QUEUE.get(BOOST_FAILED_KEY, 'json')) || {};
+        return cors(json(Object.assign({}, day, { failedTotal: Object.keys(failed).length })), origin);
       }
 
       // -- Drive queue (把 fileId 寫入 KV，等排程處理) --
@@ -1965,7 +1989,9 @@ async function createNotionPage(env, markdown, parsed, audioUrl, processingInfo)
   if (audioUrl) properties['錄音檔連結'] = { url: audioUrl };
   if (processingInfo) {
     properties['轉檔時間'] = { date: { start: processingInfo.processedAt.toISOString() } };
-    properties['轉檔耗時'] = { rich_text: chunkRichText(formatDuration(processingInfo.elapsedSec)) };
+    // note：附在耗時後面的括號說明（例：加速輪轉的寫「加速輪」），原本的轉檔流程不帶
+    const took = formatDuration(processingInfo.elapsedSec) + (processingInfo.note ? `（${processingInfo.note}）` : '');
+    properties['轉檔耗時'] = { rich_text: chunkRichText(took) };
   }
 
   const children = markdownToNotionBlocks(markdown);
@@ -3085,9 +3111,9 @@ async function processWithPlaceholder(env, fileId, opts) {
   }
 }
 
-// 這一輪是台北幾點幾分（例 '21:47'），下面兩份時段清單照它決定這輪要不要先做預查。
-// 時段：06:30、12:30、16:00、21:47。
-// 改 wrangler.toml 的 crons 時，兩份清單要一起改，漏改不會報錯，那一輪的預查會靜靜停掉。
+// 這一輪是台北幾點幾分（例 '21:32'），下面兩份時段清單照它決定這輪要不要先做預查。
+// 時段：06:32、12:32、15:32、21:32（2026-12-23 起；以前是 06:30、12:30、16:00、21:47），另有加速輪（REGULAR_SLOTS 那段）。
+// 改 wrangler.toml 的 crons 時，這兩份清單和 REGULAR_SLOTS 要一起改，漏改不會報錯，那一輪的預查會靜靜停掉。
 function taipeiSlot(scheduledTime) {
   const t = new Date(scheduledTime + 8 * 60 * 60 * 1000);
   const hh = String(t.getUTCHours()).padStart(2, '0');
@@ -3095,7 +3121,7 @@ function taipeiSlot(scheduledTime) {
   return hh + ':' + mm;
 }
 
-// 哪一輪優先處理預查（台北 21:47，2026-11-30 以前是 21:30）。
+// 哪一輪優先處理預查（台北 21:32；2026-11-30～12-22 是 21:47，再以前是 21:30）。
 //
 // 為什麼需要指定一輪：預查排在最後一步、條件是「本輪完全沒做錄音」，但四輪都有事做
 // —— 12:30／21:30 轉錄音（2026-09 修好 Drive 翻頁後有約 900 份舊錄音可轉，每輪都撈得到）、
@@ -3104,13 +3130,13 @@ function taipeiSlot(scheduledTime) {
 //
 // 為什麼選這一輪：預查固定在**週三晚上 20:00～21:15** 上傳（2026-04～10 共 23 次都是），
 // 這一輪剛好在那之後，當晚就能上網站。
-const STUDY_SLOTS = ['21:47'];
+const STUDY_SLOTS = ['21:32'];
 
-// 06:30 那輪也先補轉「剛上傳、前一晚 21:47 沒趕上」的預查（2026-10-29 使用者要求）：
-// 主領晚於 21:47 才上傳時，邀請頁的題目與文件不用等到隔天晚上。
+// 06:32 那輪也先補轉「剛上傳、前一晚 21:32 沒趕上」的預查（2026-10-29 使用者要求）：
+// 主領晚於 21:32 才上傳時，邀請頁的題目與文件不用等到隔天晚上。
 // 只看 36 小時內上傳的 —— 預查失敗不留紀錄，轉不過的檔會每輪重來，
-// 照 14 天的話 06:30 的錄音會被卡兩週；36 小時最多卡兩個早上。
-const STUDY_CATCHUP_SLOTS = ['06:30'];
+// 照 14 天的話 06:32 的錄音會被卡兩週；36 小時最多卡兩個早上。
+const STUDY_CATCHUP_SLOTS = ['06:32'];
 const STUDY_CATCHUP_MAX_AGE_HOURS = 36;
 
 const MAX_SKIPS_IN_NOTION = 5;   // 每輪最多跳過幾筆「清單漏掉、Notion 其實有」的錄音
@@ -3311,6 +3337,344 @@ async function runDailyProcess(env, opts) {
 
   console.log(`[daily] done, processed=${processed}/${QUOTA}, remaining=${unprocessed.length - processed}`);
   return { quota: QUOTA, processed, remaining: unprocessed.length - processed, results };
+}
+
+// =============================================================================
+// 加速輪（2026-12-23 使用者要求：「我想加速處理這些錄音檔」）
+// =============================================================================
+//
+// 原本四個時段一天最多轉 4 份，舊錄音每週只轉好 10 份左右（2026-12-22 還有 809 份，要一年半）。
+// 加速輪在台北 13:07～15:52 每 15 分鐘一次（wrangler.toml 第二條 cron），一次轉一份
+// 「Notion 還沒有紀錄」的錄音。使用者定的規則：
+//   - 每份只呼叫一次 Gemini：大檔不切兩半，被 RECITATION 擋下也不重送
+//   - 失敗就回到原本的排程：不在 Notion 留紀錄（原本的三次機會一次都沒用掉），
+//     加速輪自己記在 KV（BOOST_FAILED_KEY），之後不再碰那一份
+//   - 不碰手動排隊、待重試（那是原本排程的事）
+// 錄音從 Drive 直接串流給 Gemini（geminiUploadStream），不放進記憶體，大檔不會撞 128MB。
+//
+// 不影響原本排程的保護：
+//   - 原本時段前 BOOST_GUARD_BEFORE_MIN 分、後 BOOST_GUARD_AFTER_MIN 分內不跑（兩輪同時跑會挑到同一份）
+//   - 只在 Gemini 額度重置前跑：太平洋時間 21:00～23:59（冬天＝台北 13:00～15:59，夏天＝12:00～14:59）。
+//     重置後再跑，用的就是隔天原本排程要用的額度
+//   - 每天最多 boost_daily_max 次（Config Sheet 可改，預設 BOOST_DAILY_MAX_DEFAULT），留額度給 15:32 那輪
+//   - 碰到「今日配額用完」，當天剩下的加速輪都停
+//
+// 每次的結果記在 KV `boost:day:<台北日期>`，/admin/boost-log 查得到，每天的回報從這裡讀。
+
+// 原本的四個時段（台北）。scheduled() 收到不在這份清單裡的時間，就當成加速輪。
+// 🚨 改 wrangler.toml 的 crons 時要一起改：漏改的話，原本的時段會被當成加速輪（只轉新錄音、不做預查與重試）
+const REGULAR_SLOTS = ['06:32', '12:32', '15:32', '21:32'];
+const BOOST_GUARD_BEFORE_MIN = 8;
+const BOOST_GUARD_AFTER_MIN = 18;
+const BOOST_DAILY_MAX_DEFAULT = 6;
+const BOOST_MAX_NOTION_SKIPS = 2;          // 清單漏掉、Notion 其實有的，每次最多跳過幾筆（每筆多 3 個請求）
+const BOOST_FAILED_KEY = 'boost:failed';   // { fileId: { at, name, error } }：加速輪失敗過的，不再碰
+const BOOST_FAILED_KEEP_DAYS = 90;
+const BOOST_DAY_KEEP_DAYS = 40;
+
+function taipeiDate(ms) {
+  return new Date(ms + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function taipeiMinutes(ms) {
+  const t = new Date(ms + 8 * 60 * 60 * 1000);
+  return t.getUTCHours() * 60 + t.getUTCMinutes();
+}
+
+// 太平洋時間幾點（0～23，夏令時間自動算）。Gemini 每天的額度在太平洋時間午夜重置
+function pacificHour(ms) {
+  const s = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23',
+  }).format(new Date(ms));
+  return parseInt(s, 10);
+}
+
+// 現在能不能跑加速輪：null＝可以；不行就回傳原因
+function boostBlockReason(ms) {
+  const ph = pacificHour(ms);
+  if (ph < 21) return `不在 Gemini 額度重置前的時段（太平洋時間 ${ph} 點）`;
+  const now = taipeiMinutes(ms);
+  for (const s of REGULAR_SLOTS) {
+    const [h, m] = s.split(':').map(Number);
+    let diff = now - (h * 60 + m);   // 正數：在原本時段之後幾分鐘
+    if (diff < -720) diff += 1440;
+    if (diff > 720) diff -= 1440;
+    if (diff >= 0 && diff < BOOST_GUARD_AFTER_MIN) return `原本 ${s} 那輪可能還在跑`;
+    if (diff < 0 && -diff < BOOST_GUARD_BEFORE_MIN) return `快到原本 ${s} 那輪`;
+  }
+  return null;
+}
+
+async function getBoostDay(env, date) {
+  const day = await env.PROCESS_QUEUE.get(`boost:day:${date}`, 'json');
+  return day || { date, count: 0, quotaOut: false, runs: [] };
+}
+
+async function putBoostDay(env, day) {
+  await env.PROCESS_QUEUE.put(`boost:day:${day.date}`, JSON.stringify(day),
+    { expirationTtl: BOOST_DAY_KEEP_DAYS * 24 * 60 * 60 });
+}
+
+// opts.slot：cron 的台北時間（只寫進紀錄）；opts.nowMs：用哪個時間判斷時段（cron 傳 scheduledTime）
+// opts.dry：只回報會挑哪一份，不轉、不記次數；opts.force：手動測試，不看時段（每天上限、配額用完照樣擋）
+async function runBoost(env, opts) {
+  opts = opts || {};
+  const nowMs = opts.nowMs || Date.now();
+  const date = taipeiDate(nowMs);
+  const slot = opts.slot || '手動';
+  const tag = `[boost ${slot}]`;
+  if (!env.PROCESS_QUEUE) return { skipped: 'KV PROCESS_QUEUE 未設定' };
+
+  if (!opts.force && !opts.dry) {
+    const why = boostBlockReason(nowMs);
+    if (why) {
+      console.log(`${tag} 不跑：${why}`);
+      return { skipped: why };
+    }
+  }
+
+  const day = await getBoostDay(env, date);
+  const maxRaw = parseInt(await getConfigValue(env, 'boost_daily_max', String(BOOST_DAILY_MAX_DEFAULT)), 10);
+  const dailyMax = isNaN(maxRaw) ? BOOST_DAILY_MAX_DEFAULT : maxRaw;
+  if (!opts.dry) {
+    if (day.quotaOut) {
+      console.log(`${tag} 不跑：今天 Gemini 配額已用完`);
+      return { skipped: '今天 Gemini 配額已用完', date };
+    }
+    if (day.count >= dailyMax) {
+      console.log(`${tag} 不跑：今天已跑 ${day.count} 次（上限 ${dailyMax}）`);
+      return { skipped: `今天已跑 ${day.count} 次（上限 ${dailyMax}）`, date };
+    }
+  }
+
+  // 挑檔：跟原本排程同一套順序（今天上傳的優先，再來聚會日期新到舊），但跳過加速輪失敗過的
+  const candidates = await listAllAudioCandidates(env);
+  const doneIds = await getAudioDoneIds(env);
+  const skipRules = await getAutoSkipRules(env);
+  const failed = (await env.PROCESS_QUEUE.get(BOOST_FAILED_KEY, 'json')) || {};
+  const unprocessed = candidates
+    .filter(f => !doneIds.has(f.id) && !autoSkipReason(f, skipRules))
+    .sort((a, b) => {
+      if (a.uploadedToday !== b.uploadedToday) return a.uploadedToday ? -1 : 1;
+      const d = b.parsed.dateStr.localeCompare(a.parsed.dateStr);
+      return d !== 0 ? d : b.name.localeCompare(a.name);
+    });
+  const pickable = unprocessed.filter(f => !failed[f.id]);
+
+  let file = null;
+  let skips = 0;
+  for (const f of pickable) {
+    if (await isAudioAlreadyProcessed(env, f.id)) {
+      if (!opts.dry) await addAudioDoneId(env, f.id);   // 補回清單，之後就不會再挑到
+      if (++skips >= BOOST_MAX_NOTION_SKIPS) break;
+      continue;
+    }
+    file = f;
+    break;
+  }
+
+  const sizeMB = (f) => +(Number(f.size || 0) / 1024 / 1024).toFixed(1);
+  if (opts.dry) {
+    return {
+      date, dailyMax, count: day.count, quotaOut: day.quotaOut,
+      remaining: unprocessed.length, boostFailed: Object.keys(failed).length,
+      wouldPick: file ? { name: file.name, sizeMB: sizeMB(file), fileId: file.id } : null,
+      notionSkips: skips,
+    };
+  }
+  if (!file && skips >= BOOST_MAX_NOTION_SKIPS) {
+    console.log(`${tag} 前 ${skips} 份 Notion 其實已經有了，已補進清單，下一輪再挑`);
+    return { skipped: `前 ${skips} 份 Notion 已經有了（已補進清單），下一輪再挑`, date };
+  }
+  if (!file) {
+    console.log(`${tag} 沒有可以轉的錄音（未轉 ${unprocessed.length}，加速輪失敗過 ${Object.keys(failed).length}）`);
+    return { skipped: '沒有可以轉的錄音', date, remaining: unprocessed.length };
+  }
+
+  // 先記次數再轉：這次就算被中斷，也算用掉一次，不會超過每天上限
+  day.count++;
+  await putBoostDay(env, day);
+
+  const entry = {
+    time: `${String(Math.floor(taipeiMinutes(Date.now()) / 60)).padStart(2, '0')}:${String(taipeiMinutes(Date.now()) % 60).padStart(2, '0')}`,
+    slot,
+    fileId: file.id,
+    name: file.name,
+    date: file.parsed.dateStr,
+    topic: file.parsed.topic || '',
+    speaker: file.parsed.speaker || '',
+    sizeMB: sizeMB(file),
+    ok: false,
+  };
+  console.log(`${tag} 第 ${day.count}/${dailyMax} 次：${file.name}（${entry.sizeMB}MB）`);
+  try {
+    const r = await boostProcessFile(env, file);
+    entry.ok = true;
+    entry.notionId = r.notionId;
+    entry.sec = r.elapsedSec;
+    console.log(`${tag} ✓ ${file.name} → ${r.notionId}（${r.elapsedSec} 秒）`);
+  } catch (e) {
+    entry.error = String(e.message || e).substring(0, 300);
+    console.warn(`${tag} ✗ ${file.name}：${entry.error}`);
+    if (e.quotaOut) {
+      day.quotaOut = true;   // 不是這份的錯，不記進失敗名單
+    } else {
+      const cutoff = Date.now() - BOOST_FAILED_KEEP_DAYS * 24 * 60 * 60 * 1000;
+      for (const id of Object.keys(failed)) {
+        if (new Date(failed[id].at).getTime() < cutoff) delete failed[id];
+      }
+      failed[file.id] = { at: new Date().toISOString(), name: file.name, error: entry.error.substring(0, 150) };
+      await env.PROCESS_QUEUE.put(BOOST_FAILED_KEY, JSON.stringify(failed));
+    }
+  }
+  entry.remaining = unprocessed.length - (entry.ok ? 1 : 0);
+  day.runs.push(entry);
+  await putBoostDay(env, day);
+  return entry;
+}
+
+// 加速輪轉一份：串流上傳 → 呼叫一次 Gemini → 建 Notion 草稿。任何一步失敗就拋出，不寫 Notion
+async function boostProcessFile(env, file) {
+  const t0 = Date.now();
+  const parsed = file.parsed;
+  const size = parseInt(file.size, 10) || 0;
+  if (!size) throw new Error('Drive 沒有給檔案大小');
+  const mimeType = await sniffAudioMime(env, file.id, file.name);
+
+  // 聚會資訊跟原本的轉檔流程（processAudio）同一個格式
+  const DOW_CN = ['日', '一', '二', '三', '四', '五', '六'];
+  const meetingInfo = `【聚會資訊】（系統提供，請務必據此判斷聚會性質，不要自行臆測）
+- 聚會類型：${parsed.type}
+- 日期：${parsed.dateStr}（星期${DOW_CN[parsed.dow]}）
+- 講員：${parsed.speaker || '（未提供）'}
+- 主題：${parsed.topic || '（未提供）'}`;
+
+  const uploaded = await geminiUploadStream(env, file.id, size, mimeType, file.name);
+  const markdown = await geminiAnalyzeOnce(env, uploaded.uri, mimeType, meetingInfo);
+
+  const audioUrl = `https://drive.google.com/file/d/${file.id}/view`;
+  const elapsedSec = Math.round((Date.now() - t0) / 1000);
+  const notionId = await createNotionPage(env, markdown, parsed, audioUrl,
+    { processedAt: new Date(), elapsedSec, note: '加速輪' });
+  return { notionId, elapsedSec };
+}
+
+// 看檔案開頭幾個 byte 判斷真正的格式：不少舊錄音副檔名是 .mp3、裡面其實是 WAV（2026-12-23 抽樣 9 份有 4 份）
+async function sniffAudioMime(env, fileId, name) {
+  try {
+    const b = new Uint8Array(await downloadDriveFilePart(env, fileId, 0, 11));
+    const ascii = (i, n) => String.fromCharCode(...b.slice(i, i + n));
+    if (ascii(0, 4) === 'RIFF') return 'audio/wav';
+    if (ascii(0, 3) === 'ID3' || (b[0] === 0xFF && (b[1] & 0xE0) === 0xE0)) return 'audio/mpeg';
+    if (ascii(0, 4) === 'OggS') return 'audio/ogg';
+    if (ascii(4, 4) === 'ftyp') return 'audio/aac';
+  } catch (e) {
+    console.warn(`[boost] 讀不到檔頭，改看副檔名: ${e.message}`);
+  }
+  const ext = (String(name).match(/\.(\w+)$/) || [])[1] || '';
+  return { wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/aac', aac: 'audio/aac' }[ext.toLowerCase()] || 'audio/mpeg';
+}
+
+// 把 Drive 上的錄音直接串流進 Gemini Files API（resumable 上傳），整份不經過 Worker 記憶體
+async function geminiUploadStream(env, fileId, size, mimeType, displayName) {
+  const apiKey = env.GEMINI_API_KEY;
+  if (!apiKey) throw new Error('未設定 GEMINI_API_KEY');
+
+  const start = await fetch(`https://generativelanguage.googleapis.com/upload/v1beta/files?key=${apiKey}`, {
+    method: 'POST',
+    headers: {
+      'X-Goog-Upload-Protocol': 'resumable',
+      'X-Goog-Upload-Command': 'start',
+      'X-Goog-Upload-Header-Content-Length': String(size),
+      'X-Goog-Upload-Header-Content-Type': mimeType,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ file: { display_name: displayName } }),
+  });
+  const uploadUrl = start.headers.get('x-goog-upload-url');
+  if (!start.ok || !uploadUrl) {
+    throw new Error(`Gemini 上傳開始失敗（HTTP ${start.status}）：${(await start.text()).substring(0, 200)}`);
+  }
+
+  const token = await getGoogleAccessToken(env);
+  const dl = await fetch(`${DRIVE_API}/files/${fileId}?alt=media&supportsAllDrives=true`,
+    { headers: { Authorization: `Bearer ${token}` } });
+  if (!dl.ok) throw new Error(`Drive 下載失敗 ${dl.status}: ${(await dl.text()).substring(0, 200)}`);
+
+  // FixedLengthStream：讓上傳帶正確的 Content-Length（Google 要知道總長度），資料邊收邊送
+  const { readable, writable } = new FixedLengthStream(size);
+  const [upRes] = await Promise.all([
+    fetch(uploadUrl, {
+      method: 'POST',
+      headers: { 'X-Goog-Upload-Offset': '0', 'X-Goog-Upload-Command': 'upload, finalize' },
+      body: readable,
+    }),
+    dl.body.pipeTo(writable),
+  ]);
+  const upData = await readGeminiJson(upRes, '上傳');
+  if (!upData.file?.uri) throw new Error('Gemini 上傳失敗：' + JSON.stringify(upData).substring(0, 300));
+
+  // 等 Gemini 處理完檔案（跟 geminiAnalyze 一樣最多等 27 秒）
+  let state = upData.file.state || 'PROCESSING';
+  const waits = [2000, 3000, 4000, 5000, 6000, 7000];
+  for (let i = 0; i < waits.length && state !== 'ACTIVE'; i++) {
+    await new Promise(r => setTimeout(r, waits[i]));
+    const chk = await fetch(`${GEMINI_BASE}/${upData.file.name}?key=${apiKey}`);
+    const chkData = await readGeminiJson(chk, '檔案狀態');
+    state = chkData.state;
+    if (state === 'FAILED') throw new Error('Gemini 檔案處理失敗');
+  }
+  if (state !== 'ACTIVE') throw new Error('Gemini 檔案 ACTIVE 等待超時（27 秒）');
+  return { uri: upData.file.uri, name: upData.file.name };
+}
+
+// 呼叫一次 Gemini（不重送；RECITATION 也不重送），指示與原本的轉檔流程相同（Config 的 gemini_prompt / gemini_system）
+// 配額用完時拋出的錯誤帶 quotaOut = true，runBoost 看到就停掉當天的加速輪
+async function geminiAnalyzeOnce(env, fileUri, mimeType, meetingInfo) {
+  const apiKey = env.GEMINI_API_KEY;
+  const model = env.GEMINI_MODEL || 'gemini-3.6-flash';
+  const basePrompt = await getConfigValue(env, 'gemini_prompt', DEFAULT_GEMINI_PROMPT);
+  const system = await getConfigValue(env, 'gemini_system', DEFAULT_GEMINI_SYSTEM);
+
+  const res = await fetch(`${GEMINI_BASE}/models/${model}:generateContent?key=${apiKey}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      system_instruction: { parts: [{ text: system }] },
+      contents: [{ parts: [
+        { file_data: { mime_type: mimeType, file_uri: fileUri } },
+        { text: meetingInfo + '\n\n' + basePrompt },
+      ] }],
+      generationConfig: geminiGenerationConfig(env, 12288),
+    }),
+  });
+  const genData = await readGeminiJson(res, '分析');
+
+  if (!genData?.candidates) {
+    const err = genData?.error || {};
+    const rawMsg = err.message || '無回應';
+    const code = err.code || res.status;
+    const detail = JSON.stringify(err);
+    // 每分鐘次數超過（PerMinute）不算當天用完；其他配額錯誤保守當成當天用完
+    if (/RESOURCE_EXHAUSTED|quota/i.test(detail) && !/PerMinute/i.test(detail)) {
+      const e = new Error(`Gemini 今日配額用完（${code}）`);
+      e.quotaOut = true;
+      throw e;
+    }
+    if (/high demand|overloaded|unavailable|429|503/i.test(rawMsg) || code === 503 || code === 429) {
+      throw new Error(`Gemini AI 忙線中（${code}）`);
+    }
+    if (!genData?.error) throw new Error(`Gemini 沒有回應（${geminiStopReason(genData)}）`);
+    throw new Error(`Gemini 失敗（HTTP ${code}）：${rawMsg.substring(0, 200)}`);
+  }
+
+  let text = geminiText(genData);
+  if (!text) throw new Error(`Gemini 無回傳內容（${geminiStopReason(genData)}）`);
+  text = text.replace(/^```(?:markdown|md)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
+  if (genData.candidates[0]?.finishReason === 'MAX_TOKENS') {
+    console.warn('[boost] 輸出達到 MAX_TOKENS 上限，內容可能不完整');
+  }
+  return text;
 }
 
 // 自動處理「新上傳」的預查文件，一輪 cron 最多做一份。

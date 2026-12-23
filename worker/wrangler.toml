@@ -42,14 +42,18 @@ CONFIG_FALLBACK_SHEET_ID = "1F7fP03oexK4lrerV-hRHM1ooKirwZnuguCerGK6jogo"
 # 第 2 個檔就會爆「Too many subrequests」→ 一次 cron 只跑 1 個檔
 QUOTA_PER_RUN = "1"
 
-# 排程：每天台北 06:30、12:30、16:00、21:47（UTC 前一天 22:30、04:30、08:00、13:47）
-# 4 個時段 × 每次 1 檔 = 一天最多 4 檔自動處理
-# Cloudflare Free 方案「整個帳號」最多 5 個 cron，黎明寶庫（liminguploader）用掉 1 個，這裡最多 4 個
-# 每一輪要不要先做預查看台北時間（src/index.js 的 STUDY_SLOTS、STUDY_CATCHUP_SLOTS），
-# 改時間時那兩份清單、meeting.js 的說明文字與 getNextScheduleTime() 都要一起改
+# 排程（2026-12-23 起，時段是使用者定的）：
+#   第一條：原本的四個時段，台北 06:32、12:32、15:32、21:32（UTC 前一天 22:32、04:32、07:32、13:32）
+#           四個時段的「分」一樣，所以寫成一條。以前是 06:30、12:30、16:00、21:47
+#   第二條：加速輪，台北 13:07～15:52 每 15 分鐘（UTC 05:07～07:52），一次一份「Notion 還沒有紀錄」的錄音，
+#           只呼叫一次 Gemini；額度重置後、原本時段前後、每天上限到了會自己跳過（src/index.js 的 runBoost）
+# Cloudflare Free 方案「整個帳號」最多 5 條 cron（一條可以寫很多個時間），黎明寶庫（liminguploader）用掉 1 條
+# 每一輪是哪一種看台北時間：src/index.js 的 REGULAR_SLOTS（原本的時段）、STUDY_SLOTS、STUDY_CATCHUP_SLOTS，
+# 改時間時這三份清單、meeting.js 的說明文字與 getNextScheduleTime() 都要一起改
+# 🚨 動到原本的四個時段之前，一定要先問使用者
 # Cron 格式：minute hour day-of-month month day-of-week（時間都是 UTC）
 [triggers]
-crons = ["30 22 * * *", "30 4 * * *", "0 8 * * *", "47 13 * * *"]
+crons = ["32 22,4,7,13 * * *", "7,22,37,52 5-7 * * *"]
 
 # KV：手動轉錄排隊（建立後填入 id）
 # 建立指令：npx wrangler kv namespace create PROCESS_QUEUE
