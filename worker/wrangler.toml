@@ -74,6 +74,7 @@ invocation_logs = true
 #   npx wrangler secret put NOTION_TOKEN
 #   npx wrangler secret put NOTION_DATABASE_ID
 #   npx wrangler secret put GEMINI_API_KEY
+#   npx wrangler secret put GEMINI_API_KEY_BOOST   （選填：加速輪專用，另一個 Google 專案的金鑰；沒設就用 GEMINI_API_KEY）
 #   npx wrangler secret put DRIVE_FOLDER_ID
 #
 # 也可選填限制 CORS 來源：

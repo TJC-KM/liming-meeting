@@ -10,6 +10,7 @@
 //   NOTION_TOKEN           Notion Integration Token
 //   NOTION_DATABASE_ID     聚會紀錄 Database ID
 //   GEMINI_API_KEY         Gemini API Key
+//   GEMINI_API_KEY_BOOST   (選) 加速輪專用的 Gemini API Key（另一個 Google 專案的），沒設就用 GEMINI_API_KEY
 //   DRIVE_FOLDER_ID        Drive 錄音資料夾 ID
 //   ALLOWED_ORIGIN         (選) 限制 CORS 來源
 
@@ -309,9 +310,10 @@ export default {
           date: date || undefined, pt: pt || undefined,
           count: runs.length,                                  // 試了幾次
           ok: runs.filter(r => r.ok).length,                   // 成功幾份
-          busy: runs.filter(r => r.kind === 'busy').length,    // 忙線幾次（不算次數）
+          busy: runs.filter(r => r.kind === 'busy').length,    // 忙線幾次（程式不算次數；Gemini 其實會算一部分）
           used: runs.filter(r => r.counted).length,            // 用到 Gemini 額度幾次
           quotaOut: runs.some(r => r.kind === 'quota'),
+          ownKey: !!env.GEMINI_API_KEY_BOOST,                  // 現在有沒有設加速輪專用金鑰
           runs, ptDays,
           failedTotal: Object.values(files).filter(x => x.failed).length,   // 加速輪不再碰、交回原本排程的
           busyFiles: Object.values(files).filter(x => !x.failed && x.busy).length,
@@ -3397,8 +3399,13 @@ async function runDailyProcess(env, opts) {
 //   - 次數照「太平洋時間的日子」算（Gemini 的額度就是這樣算），存在 `boost:pt:<太平洋日期>`：
 //     · 真的用到額度的（成功、Gemini 回了但沒內容、超過 100 秒）每天最多 boost_daily_max 次（預設 6），
 //       同一天裡的 21:32、06:32、12:32、15:32 才有額度可用
-//     · 不管有沒有用到額度，每天最多試 boost_daily_attempts 次（預設 20）：萬一忙線其實有扣，也不會把額度吃光
+//     · 不管有沒有用到額度，每天最多試 boost_daily_attempts 次（預設 20）：忙線（503）有一部分也會算次數
+//       （2026-12-23 送出 19 次、AI Studio 記 11 次），限制試的次數才不會把額度吃光
 //   - 碰到「今日配額用完」，到太平洋午夜重置前的加速輪都停
+//
+// 金鑰（boostApiKey）：有設 GEMINI_API_KEY_BOOST 就用它。那是另一個 Google 專案的金鑰，免費額度是每個專案、
+// 每個模型各自一天 20 次，加速輪就不跟原本排程搶（2026-12-25 使用者決定）。沒設就跟原本排程共用 GEMINI_API_KEY，
+// 上面的上限就是在保護共用的那 20 次。上傳和分析一定要用同一把：上傳的檔案只有同一個專案看得到。
 //
 // 每次的結果記在 `boost:pt:<太平洋日期>` 的 runs。/admin/boost-log 可以照台北日期（?date=）或
 // 太平洋日期（?pt=，pt=last 是剛結束的那一天）查，每天 16:17 的回報讀 pt=last。
@@ -3477,6 +3484,11 @@ function boostPtSummary(day, dailyMax, attemptsMax) {
   };
 }
 
+// 加速輪用哪把 Gemini 金鑰（說明見上面「金鑰」）
+function boostApiKey(env) {
+  return env.GEMINI_API_KEY_BOOST || env.GEMINI_API_KEY;
+}
+
 async function configInt(env, key, dflt) {
   const n = parseInt(await getConfigValue(env, key, String(dflt)), 10);
   return isNaN(n) ? dflt : n;
@@ -3512,6 +3524,7 @@ async function runBoost(env, opts) {
   const dailyMax = await configInt(env, 'boost_daily_max', BOOST_DAILY_MAX_DEFAULT);
   const attemptsMax = await configInt(env, 'boost_daily_attempts', BOOST_DAILY_ATTEMPTS_DEFAULT);
   const limits = boostPtSummary(day, dailyMax, attemptsMax);
+  limits.ownKey = !!env.GEMINI_API_KEY_BOOST;   // true＝用加速輪專用金鑰（只回報有沒有設，不露出金鑰）
   if (!opts.dry) {
     let why = null;
     if (day.quotaOut) why = 'Gemini 今日配額已用完（太平洋時間午夜重置）';
@@ -3586,6 +3599,7 @@ async function runBoost(env, opts) {
     sizeMB: sizeMB(file),
     ok: false,
     counted: false,
+    ownKey: !!env.GEMINI_API_KEY_BOOST,
   };
   console.log(`${tag} 試第 ${day.attempts}/${attemptsMax} 次（已用額度 ${day.used}/${dailyMax}）：${file.name}（${entry.sizeMB}MB）`);
   const rec = files[file.id] || { name: file.name, busy: 0 };
@@ -3690,7 +3704,7 @@ async function sniffAudioMime(env, fileId, name) {
 
 // 把 Drive 上的錄音直接串流進 Gemini Files API（resumable 上傳），整份不經過 Worker 記憶體
 async function geminiUploadStream(env, fileId, size, mimeType, displayName) {
-  const apiKey = env.GEMINI_API_KEY;
+  const apiKey = boostApiKey(env);
   if (!apiKey) throw new Error('未設定 GEMINI_API_KEY');
 
   const start = await fetch(`https://generativelanguage.googleapis.com/upload/v1beta/files?key=${apiKey}`, {
@@ -3744,7 +3758,7 @@ async function geminiUploadStream(env, fileId, size, mimeType, displayName) {
 // 呼叫一次 Gemini（不重送；RECITATION 也不重送），指示與原本的轉檔流程相同（Config 的 gemini_prompt / gemini_system）
 // 拋出的錯誤帶 kind（busy／quota／gemini，見 boostError），runBoost 照它決定算不算次數
 async function geminiAnalyzeOnce(env, fileUri, mimeType, meetingInfo) {
-  const apiKey = env.GEMINI_API_KEY;
+  const apiKey = boostApiKey(env);   // 跟上傳同一把
   const model = env.GEMINI_MODEL || 'gemini-3.6-flash';
   const basePrompt = await getConfigValue(env, 'gemini_prompt', DEFAULT_GEMINI_PROMPT);
   const system = await getConfigValue(env, 'gemini_system', DEFAULT_GEMINI_SYSTEM);
